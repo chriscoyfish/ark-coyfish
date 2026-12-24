@@ -1,0 +1,1086 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowDown, ArrowUp, Check, Flame, Shield, Sparkles, Trophy } from "lucide-react";
+import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/engine/types";
+import { getCoreUpgradeOptions } from "@/data/notzData";
+import {
+  getActiveInvestigators,
+  getInvestigator,
+  getInvestigatorMaxHealth,
+  getInvestigatorMaxSanity,
+  getSkillIconsForTest,
+} from "@/engine/queries";
+import {
+  ArtDecoCorner,
+  ArtDecoDivider,
+  ChaosTokenBadge,
+  HealthChit,
+  SanityChit,
+  SkullTokenSvg,
+  formatArkhamText,
+  toRoman,
+} from "./ArkhamSymbols";
+import { CardThumbnail } from "./CardVisual";
+import { parseCardFeatures } from "@/engine/genericCardParser";
+
+export function PromptOverlay({
+  state,
+  dispatch,
+  onInspect,
+}: {
+  state: GameState;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  const prompt = state.pendingPrompt;
+  if (!prompt) return null;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm">
+      <div className="my-auto w-full max-w-2xl">
+        {prompt.type === "story" && (
+          <StoryModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+        )}
+        {prompt.type === "mulligan" && (
+          <MulliganModal state={state} investigatorId={prompt.investigatorId} dispatch={dispatch} onInspect={onInspect} />
+        )}
+        {prompt.type === "choose_investigator_order" && (
+          <ChooseTurnOrderModal state={state} dispatch={dispatch} />
+        )}
+        {prompt.type === "skill_test" && (
+          <SkillTestModal state={state} test={prompt.test} dispatch={dispatch} />
+        )}
+        {prompt.type === "assign_damage_horror" && (
+          <DamageAssignModal state={state} assignment={prompt.assignment} dispatch={dispatch} />
+        )}
+        {prompt.type === "choose_option" && (
+          <ChooseOptionModal prompt={prompt} dispatch={dispatch} />
+        )}
+        {prompt.type === "choose_cards" && (
+          <ChooseCardsModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+        )}
+        {prompt.type === "reorder_cards" && (
+          <ReorderCardsModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+        )}
+        {prompt.type === "reaction_window" && (
+          <ReactionModal prompt={prompt} dispatch={dispatch} />
+        )}
+        {prompt.type === "resolution" && (
+          <ResolutionModal state={state} prompt={prompt} dispatch={dispatch} />
+        )}
+        {prompt.type === "player_window" && (
+          <div className="arkham-panel relative rounded-2xl p-6 text-center">
+            <ArtDecoCorner position="tl" />
+            <ArtDecoCorner position="br" />
+            <h3 className="font-arkham text-xl text-[#f6e7c4]">{prompt.label}</h3>
+            <p className="mt-2 text-sm italic text-[#b9aa8e]">Player window open for fast cards or reactions.</p>
+            <button
+              onClick={() => dispatch({ type: "PASS_PLAYER_WINDOW" })}
+              className="mt-4 rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-5 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#140e07]"
+            >
+              Continue
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StoryModal({
+  prompt,
+  dispatch,
+  onInspect,
+}: {
+  prompt: Extract<PendingPrompt, { type: "story" }>;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 shadow-2xl" data-testid="story-modal">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+            {prompt.kind === "agenda" ? "Agenda Advances" : prompt.kind === "act" ? "Act Advances" : "Campaign Guide"}
+          </div>
+          <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+          {prompt.subtitle && <p className="mt-0.5 font-mono text-xs text-[#bcae92]">{prompt.subtitle}</p>}
+        </div>
+        {prompt.card && (
+          <div className="w-28 shrink-0">
+            <CardThumbnail card={prompt.card} landscape onClick={() => onInspect(prompt.card!)} className="w-full" />
+          </div>
+        )}
+      </div>
+
+      <div className="arkham-parchment mt-4 space-y-2.5 rounded-xl p-4 text-base leading-relaxed">
+        {prompt.body.map((p, idx) => (
+          <p key={idx}>{p}</p>
+        ))}
+      </div>
+
+      <div className="mt-5 flex justify-end">
+        <button
+          onClick={() => dispatch({ type: "DISMISS_STORY" })}
+          data-testid="story-dismiss-btn"
+          className="font-display rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] hover:brightness-110"
+        >
+          {prompt.buttonLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function MulliganModal({
+  state,
+  investigatorId,
+  dispatch,
+  onInspect,
+}: {
+  state: GameState;
+  investigatorId: string;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  const inv = getInvestigator(state, investigatorId);
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const toggle = (uid: string) =>
+    setSelected((prev) => (prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]));
+
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6" data-testid="mulligan-modal">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+        Opening Hand · Mulligan
+      </div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{inv.name}</h2>
+      <p className="mt-1 text-sm italic text-[#bcae92]">
+        Select any cards to discard and replace (weaknesses drawn were set aside and will shuffle back in).
+      </p>
+      {inv.setAsideWeaknesses.length > 0 && (
+        <div className="mt-2 rounded-lg border border-purple-400/45 bg-[#2a153a]/70 px-3 py-1.5 text-xs text-purple-100">
+          Set-aside weakness(es) skipped during draw: {inv.setAsideWeaknesses.map((w) => w.card.name).join(", ")}
+        </div>
+      )}
+      <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+        {inv.hand.map((c) => {
+          const isDisc = selected.includes(c.uid);
+          return (
+            <button
+              key={c.uid}
+              onClick={() => toggle(c.uid)}
+              className={`group flex flex-col gap-1.5 rounded-lg border p-1.5 transition ${
+                isDisc
+                  ? "border-rose-400 bg-[#3d1118]/75 opacity-80"
+                  : "border-[#c9a24b]/35 bg-black/45 hover:border-[#e6c26e]"
+              }`}
+            >
+              <CardThumbnail card={c.card} className="w-full" />
+              <span className="truncate font-display text-[9px] font-bold uppercase text-[#ede4d1]">
+                {c.card.name}
+              </span>
+              <span
+                className={`rounded-sm py-0.5 font-display text-[8px] font-bold uppercase tracking-wider ${
+                  isDisc ? "bg-[#7f1d27] text-rose-100" : "bg-[#175c43] text-emerald-100"
+                }`}
+              >
+                {isDisc ? "Replace" : "Keep"}
+              </span>
+              <span
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInspect(c.card);
+                }}
+                className="font-mono text-[9px] text-[#d9b66b] hover:underline"
+              >
+                Inspect
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <button
+          onClick={() => {
+            setSelected([]);
+            dispatch({ type: "SUBMIT_MULLIGAN", investigatorId, discardUids: [] });
+          }}
+          className="rounded-lg border border-[#c9a24b]/40 bg-[#181410] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#e6c882] hover:border-[#e6c26e]"
+        >
+          Keep All 5
+        </button>
+        <button
+          onClick={() => {
+            dispatch({ type: "SUBMIT_MULLIGAN", investigatorId, discardUids: selected });
+            setSelected([]);
+          }}
+          data-testid="mulligan-submit-btn"
+          className="font-display rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-5 py-2 text-xs font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+        >
+          {selected.length > 0 ? `Mulligan ${selected.length} Card(s)` : "Confirm Opening Hand"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ChooseTurnOrderModal({
+  state,
+  dispatch,
+}: {
+  state: GameState;
+  dispatch: (action: GameAction) => void;
+}) {
+  const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 text-center" data-testid="choose-turn-modal">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+        Investigation Phase · Round {toRoman(state.round)}
+      </div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Choose Next Investigator</h2>
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {unacted.map((inv) => (
+          <button
+            key={inv.id}
+            data-testid={`pick-turn-${inv.id}`}
+            onClick={() => dispatch({ type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: inv.id })}
+            className="flex flex-col items-center gap-2.5 rounded-xl border border-[#c9a24b]/40 bg-black/45 p-4 transition hover:border-[#e6c26e] hover:bg-[#1e1811]"
+          >
+            <div className="w-44">
+              <CardThumbnail card={inv.card} landscape className="w-full" />
+            </div>
+            <div className="font-arkham text-xl text-[#faf0d7]">{inv.name}</div>
+            <div className="font-mono text-xs text-[#bcae92]">
+              {inv.actionsRemaining} actions · {inv.resources} res · {inv.clues} clues
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SkillTestModal({
+  state,
+  test,
+  dispatch,
+}: {
+  state: GameState;
+  test: Extract<PendingPrompt, { type: "skill_test" }>["test"];
+  dispatch: (action: GameAction) => void;
+}) {
+  const inv = getInvestigator(state, test.investigatorId);
+  const committedIcons = test.committedCards.reduce((s, c) => s + getSkillIconsForTest(c.card, test.skill), 0);
+  const totalBeforeToken = test.baseSkillValue + committedIcons + test.fastPumpBonus;
+
+  const ally = !test.context.peril
+    ? state.investigators.find((o) => o.id !== inv.id && !o.eliminated && o.locationId === inv.locationId)
+    : undefined;
+
+  const pumpAssets = inv.assets.filter((a) => {
+    const code = a.card.canonicalCode || a.card.code;
+    return (
+      (code === "01017" && (test.skill === "willpower" || test.skill === "combat")) ||
+      (code === "01034" && (test.skill === "intellect" || test.skill === "agility")) ||
+      (code === "01049" && (test.skill === "combat" || test.skill === "agility")) ||
+      (code === "01062" && (test.skill === "willpower" || test.skill === "intellect")) ||
+      (code === "01077" && (test.skill === "willpower" || test.skill === "agility")) ||
+      (code === "02109" && (test.skill === "willpower" || test.skill === "intellect") && inv.hand.length >= 5) ||
+      (code === "02111" && (test.skill === "intellect" || test.skill === "agility") && inv.resources >= 2) ||
+      parseCardFeatures(a.card).fastSkillPumps.some((p) => p.skill === test.skill)
+    );
+  });
+
+  const canWendy = !test.wendyUsed && inv.card.canonicalCode === "01005" && inv.hand.length > 0 && test.revealedTokens.length > 0;
+  const canSureGamble = !test.sureGambleUsed && !test.autoFail && test.tokenModifier < 0 && inv.resources >= 2 && inv.hand.some((c) => c.card.canonicalCode === "01056");
+  const canLucky = !test.luckyUsed && !test.autoFail && inv.resources >= 1 && inv.hand.some((c) => c.card.canonicalCode === "01080" || c.card.canonicalCode === "01084");
+  const canLookWhatIFound = test.context.kind === "investigate" && Math.abs(test.margin) <= 2 && inv.resources >= 2 && inv.hand.some((c) => c.card.canonicalCode === "01079");
+
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-5 shadow-2xl" data-testid="skill-test-modal">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+            Skill Test · {inv.name} {test.context.peril ? "· PERIL" : ""}
+          </div>
+          <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
+        </div>
+        <div className="rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">
+          <div className="font-display text-[9px] uppercase tracking-widest text-[#bcae92]">{test.skill} vs Diff</div>
+          <div className="font-mono text-2xl font-bold text-[#faf0d7]">
+            <span
+              className={
+                test.stage !== "commit" && test.stage !== "choose_skill"
+                  ? test.succeeded
+                    ? "text-emerald-300"
+                    : "text-rose-300"
+                  : "text-[#f0cd7e]"
+              }
+            >
+              {test.stage === "commit" || test.stage === "choose_skill" ? totalBeforeToken : test.modifiedSkillValue}
+            </span>
+            <span className="mx-1.5 text-base text-[#8e8068]">vs</span>
+            <span>{test.difficulty}</span>
+          </div>
+        </div>
+      </div>
+
+      {test.stage === "choose_skill" && test.alternateSkills && (
+        <div className="mt-4">
+          <p className="mb-2 text-sm italic text-[#cfc0a2]">Choose which skill to use for this test:</p>
+          <div className="flex gap-2">
+            {test.alternateSkills.map((sk: SkillType) => (
+              <button
+                key={sk}
+                onClick={() => dispatch({ type: "ST_SELECT_SKILL", skill: sk })}
+                className="flex-1 rounded-lg border border-[#d6ae55]/70 bg-gradient-to-b from-[#664b19] to-[#3a280b] py-3 font-display text-sm font-bold uppercase tracking-wider text-[#fff1cf] hover:from-[#7a5b20]"
+              >
+                {sk}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {test.stage === "commit" && (
+        <div className="mt-4 space-y-3">
+          {test.committedCards.length > 0 && (
+            <div className="rounded-lg border border-emerald-400/45 bg-[#0d2d22]/65 p-2.5">
+              <div className="mb-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                Committed (+{committedIcons} icons) — click to uncommit
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {test.committedCards.map((c) => (
+                  <button
+                    key={c.uid}
+                    onClick={() => dispatch({ type: "ST_TOGGLE_COMMIT", investigatorId: c.ownerId, cardUid: c.uid })}
+                    className="rounded-md border border-emerald-300/50 bg-black/50 px-2.5 py-1 text-xs text-emerald-100 hover:border-rose-400"
+                  >
+                    {c.card.name} (+{getSkillIconsForTest(c.card, test.skill)})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {pumpAssets.length > 0 && inv.resources >= 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#c9a24b]/30 bg-black/45 p-2">
+              <span className="mr-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
+                Fast Pumps ({inv.resources} res):
+              </span>
+              {pumpAssets.map((a) => (
+                <button
+                  key={a.uid}
+                  onClick={() => dispatch({ type: "ST_FAST_PUMP", investigatorId: inv.id, assetUid: a.uid, skill: test.skill })}
+                  className="rounded-md border border-[#d6ae55]/60 bg-[#3a280b] px-2.5 py-1 font-mono text-[11px] font-bold text-[#ffefc7] hover:bg-[#523910]"
+                >
+                  {a.card.name}: +{a.card.canonicalCode === "02111" ? 3 : a.card.canonicalCode === "02109" ? 2 : 1} {test.skill}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#c9ae74]">
+              {inv.name}&apos;s Hand — Commit matching icons
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {inv.hand.map((c) => {
+                const icons = getSkillIconsForTest(c.card, test.skill);
+                const isWeak = c.card.subtype_code === "weakness" || c.card.subtype_code === "basicweakness";
+                return (
+                  <button
+                    key={c.uid}
+                    disabled={isWeak}
+                    onClick={() => dispatch({ type: "ST_TOGGLE_COMMIT", investigatorId: inv.id, cardUid: c.uid })}
+                    className={`rounded-lg border px-2.5 py-1.5 text-left text-xs transition disabled:opacity-30 ${
+                      icons > 0
+                        ? "border-[#e2bd6b]/65 bg-[#261e12] text-[#faf0d7] hover:border-[#f8dc8c]"
+                        : "border-white/15 bg-black/45 text-[#9e9076] hover:border-white/30"
+                    }`}
+                  >
+                    <div className="font-semibold">{c.card.name}</div>
+                    <div className="font-mono text-[10px] text-[#e2be71]">+{icons} icon{icons === 1 ? "" : "s"}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {ally && ally.hand.length > 0 && (
+            <div>
+              <div className="mb-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                {ally.name} (Co-located — Max 1 card)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {ally.hand.map((c) => {
+                  const icons = getSkillIconsForTest(c.card, test.skill);
+                  const isWeak = c.card.subtype_code === "weakness" || c.card.subtype_code === "basicweakness";
+                  if (c.card.canonicalCode === "01053") return null;
+                  return (
+                    <button
+                      key={c.uid}
+                      disabled={isWeak || icons === 0}
+                      onClick={() => dispatch({ type: "ST_TOGGLE_COMMIT", investigatorId: ally.id, cardUid: c.uid })}
+                      className="rounded-lg border border-sky-400/45 bg-[#0d253f]/65 px-2.5 py-1 text-xs text-sky-100 hover:bg-[#173b63] disabled:opacity-30"
+                    >
+                      {c.card.name} (+{icons})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end pt-2">
+            <button
+              onClick={() => dispatch({ type: "ST_REVEAL_TOKEN" })}
+              data-testid="reveal-token-btn"
+              className="font-display flex items-center gap-2 rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] hover:brightness-110"
+            >
+              <Sparkles className="h-4 w-4" />
+              {test.context.noChaosToken ? "Resolve (No Chaos Token)" : "Reveal Chaos Token"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(test.stage === "token_reaction" || test.stage === "fail_reaction" || test.stage === "resolved") && (
+        <div className="mt-5 flex flex-col items-center gap-4">
+          {test.grotesquePending ? (
+            <div className="text-center">
+              <p className="mb-3 text-sm font-semibold text-purple-200">
+                Grotesque Statue: Choose 1 chaos token to resolve (ignore the other):
+              </p>
+              <div className="flex justify-center gap-4">
+                {test.grotesquePending.map((tok, i) => (
+                  <button
+                    key={i}
+                    onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "grotesque_pick", keepIndex: i })}
+                    className="flex flex-col items-center gap-2 rounded-xl border border-purple-400/50 bg-[#2a153a]/65 p-4 hover:bg-[#3f1f58]"
+                  >
+                    <ChaosTokenBadge token={tok} size="lg" className="chaos-token-pop" />
+                    <span className="font-display text-xs font-bold uppercase text-purple-100">Keep Token {i + 1}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "accept" })}
+                className="mt-3 text-xs italic text-[#a99a7e] hover:underline"
+              >
+                Skip Statue (use first token only)
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-center gap-3">
+                {test.revealedTokens.map((tok, idx) => (
+                  <ChaosTokenBadge key={`${tok}_${idx}`} token={tok} size="lg" className="chaos-token-pop" />
+                ))}
+                {test.revealedTokens.length === 0 && (
+                  <div className="rounded-lg border border-emerald-400/45 bg-[#0d2d22]/65 px-4 py-2 text-xs text-emerald-100">
+                    Will to Survive: No chaos token revealed!
+                  </div>
+                )}
+              </div>
+
+              <div
+                className={`font-arkham text-2xl tracking-wide ${
+                  test.succeeded ? "text-emerald-300" : "text-rose-300"
+                }`}
+                data-testid="skill-test-verdict"
+              >
+                {test.autoFail
+                  ? "AUTO-FAIL!"
+                  : test.succeeded
+                  ? `SUCCESS (+${Math.max(0, test.margin)})`
+                  : `FAILURE (by ${Math.abs(test.margin)})`}
+              </div>
+
+              {test.stage === "token_reaction" && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {canSureGamble && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "sure_gamble" })}
+                      className="rounded-lg border border-emerald-300/60 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-4 py-2 font-display text-xs font-bold uppercase text-emerald-100"
+                    >
+                      Sure Gamble (2 res: flip − to +)
+                    </button>
+                  )}
+                  {canWendy && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "wendy", discardUid: inv.hand[0].uid })}
+                      className="rounded-lg border border-rose-400/60 bg-gradient-to-b from-[#7f1d27] to-[#440c12] px-4 py-2 font-display text-xs font-bold uppercase text-rose-100"
+                    >
+                      Wendy: Discard {inv.hand[0].card.name} &amp; Redraw
+                    </button>
+                  )}
+                  <button
+                    onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "accept" })}
+                    className="rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-5 py-2 font-display text-xs font-bold uppercase text-[#140e07]"
+                  >
+                    Accept Token
+                  </button>
+                </div>
+              )}
+
+              {test.stage === "fail_reaction" && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {canLucky && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_FAIL_REACTION", choice: "lucky" })}
+                      className="rounded-lg border border-emerald-300/60 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-4 py-2 font-display text-xs font-bold uppercase text-emerald-100"
+                    >
+                      Lucky! (1 res: +2 skill)
+                    </button>
+                  )}
+                  {canLookWhatIFound && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_FAIL_REACTION", choice: "look_what_i_found" })}
+                      className="rounded-lg border border-sky-400/60 bg-[#1b4a78] px-4 py-2 font-display text-xs font-bold uppercase text-sky-100"
+                    >
+                      &quot;Look what I found!&quot; (2 res: +2 clues)
+                    </button>
+                  )}
+                  <button
+                    onClick={() => dispatch({ type: "ST_FAIL_REACTION", choice: "accept" })}
+                    className="rounded-lg border border-white/20 bg-black/55 px-5 py-2 font-display text-xs font-bold uppercase text-[#ede4d1]"
+                  >
+                    Accept Failure
+                  </button>
+                </div>
+              )}
+
+              {test.stage === "resolved" && (
+                <button
+                  onClick={() => dispatch({ type: "ST_CLOSE_RESULT" })}
+                  data-testid="skill-test-close-btn"
+                  className="font-display rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] hover:brightness-110"
+                >
+                  Apply Result &amp; Continue
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DamageAssignModal({
+  state,
+  assignment,
+  dispatch,
+}: {
+  state: GameState;
+  assignment: Extract<PendingPrompt, { type: "assign_damage_horror" }>["assignment"];
+  dispatch: (action: GameAction) => void;
+}) {
+  const inv = getInvestigator(state, assignment.investigatorId);
+  const eligible = inv.assets.filter(
+    (a) =>
+      (assignment.damage > 0 && (a.card.health ?? 0) > a.damage) ||
+      (assignment.horror > 0 && (a.card.sanity ?? 0) > a.horror)
+  );
+
+  const [alloc, setAlloc] = useState<Record<string, { d: number; h: number }>>({});
+
+  const totalAssetD = Object.values(alloc).reduce((s, v) => s + v.d, 0);
+  const totalAssetH = Object.values(alloc).reduce((s, v) => s + v.h, 0);
+  const invD = assignment.damage - totalAssetD;
+  const invH = assignment.horror - totalAssetH;
+
+  const adjust = (uid: string, kind: "d" | "h", delta: number, maxCap: number) => {
+    setAlloc((prev) => {
+      const cur = prev[uid] || { d: 0, h: 0 };
+      const remPool = kind === "d" ? assignment.damage - totalAssetD : assignment.horror - totalAssetH;
+      const nextVal = Math.max(0, Math.min(maxCap, cur[kind] + delta));
+      if (delta > 0 && remPool <= 0) return prev;
+      return { ...prev, [uid]: { ...cur, [kind]: nextVal } };
+    });
+  };
+
+  return (
+    <div
+      className="arkham-panel turn-stage-enter relative rounded-2xl p-6"
+      style={{ borderColor: "rgba(235, 110, 110, 0.55)" }}
+      data-testid="damage-assign-modal"
+    >
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.2em] text-rose-300">
+        <SkullTokenSvg className="h-4 w-4" /> Assign Damage / Horror · {inv.name}
+      </div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Source: {assignment.sourceName}</h2>
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        <HealthChit value={assignment.damage + assignment.directDamage} />
+        <SanityChit value={assignment.horror + assignment.directHorror} />
+        {(assignment.directDamage > 0 || assignment.directHorror > 0) && (
+          <span className="self-center font-mono text-[11px] text-rose-200">
+            (includes {assignment.directDamage}D / {assignment.directHorror}H direct)
+          </span>
+        )}
+      </div>
+
+      <div className="mt-4 space-y-2">
+        <div className="flex items-center justify-between rounded-lg border border-[#c9a24b]/40 bg-black/50 p-3 text-xs">
+          <div>
+            <div className="font-arkham text-base text-[#f6e7c4]">{inv.name} (Investigator)</div>
+            <div className="font-mono text-[11px] text-[#bcae92]">
+              HP {inv.damage}/{getInvestigatorMaxHealth(inv)} · Hor {inv.horror}/{getInvestigatorMaxSanity(inv)}
+            </div>
+          </div>
+          <div className="flex gap-3 font-mono font-bold">
+            <span className="text-rose-300">+{invD + assignment.directDamage} Dmg</span>
+            <span className="text-sky-300">+{invH + assignment.directHorror} Hor</span>
+          </div>
+        </div>
+
+        {eligible.map((a) => {
+          const capD = Math.max(0, (a.card.health ?? 0) - a.damage);
+          const capH = Math.max(0, (a.card.sanity ?? 0) - a.horror);
+          const cur = alloc[a.uid] || { d: 0, h: 0 };
+          return (
+            <div key={a.uid} className="flex items-center justify-between rounded-lg border border-white/15 bg-black/40 p-2.5 text-xs">
+              <div>
+                <div className="flex items-center gap-1.5 font-semibold text-[#f3e3be]">
+                  <Shield className="h-3.5 w-3.5 text-[#d9af52]" /> {a.card.name}
+                </div>
+                <div className="font-mono text-[10px] text-[#a99a7e]">
+                  {a.card.health ? `HP left: ${capD}` : ""} {a.card.sanity ? `San left: ${capH}` : ""}
+                </div>
+              </div>
+              <div className="flex gap-3">
+                {assignment.damage > 0 && capD > 0 && (
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => adjust(a.uid, "d", -1, capD)} className="rounded border border-rose-400/50 bg-[#440c12] px-1.5 py-0.5 text-rose-100">-</button>
+                    <span className="w-7 text-center font-mono font-bold text-rose-200">{cur.d}D</span>
+                    <button onClick={() => adjust(a.uid, "d", 1, capD)} className="rounded border border-rose-400/50 bg-[#7f1d27] px-1.5 py-0.5 text-white">+</button>
+                  </div>
+                )}
+                {assignment.horror > 0 && capH > 0 && (
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => adjust(a.uid, "h", -1, capH)} className="rounded border border-sky-400/50 bg-[#0d253f] px-1.5 py-0.5 text-sky-100">-</button>
+                    <span className="w-7 text-center font-mono font-bold text-sky-200">{cur.h}H</span>
+                    <button onClick={() => adjust(a.uid, "h", 1, capH)} className="rounded border border-sky-400/50 bg-[#1b4a78] px-1.5 py-0.5 text-white">+</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-5 flex justify-end">
+        <button
+          onClick={() =>
+            dispatch({
+              type: "SUBMIT_DAMAGE_ASSIGNMENT",
+              invDamage: invD,
+              invHorror: invH,
+              assetAssignments: Object.entries(alloc).map(([uid, v]) => ({
+                uid,
+                damage: v.d,
+                horror: v.h,
+              })),
+            })
+          }
+          className="font-display rounded-xl border border-rose-400/70 bg-gradient-to-b from-[#7f1d27] to-[#440c12] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-rose-50 hover:brightness-110"
+        >
+          Apply Damage &amp; Horror
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ChooseOptionModal({
+  prompt,
+  dispatch,
+}: {
+  prompt: Extract<PendingPrompt, { type: "choose_option" }>;
+  dispatch: (action: GameAction) => void;
+}) {
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">Decision Required</div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+      <p className="mt-2 font-story text-base text-[#dfd4bc]">{prompt.body}</p>
+      <div className="mt-4 flex flex-col gap-2">
+        {prompt.options.map((opt) => (
+          <button
+            key={opt.id}
+            disabled={opt.disabled}
+            onClick={() => dispatch({ type: "CHOOSE_OPTION", optionId: opt.id })}
+            className="rounded-xl border border-[#c9a24b]/40 bg-black/45 px-4 py-3 text-left transition hover:border-[#e6c26e] hover:bg-[#1e1811] disabled:opacity-40"
+          >
+            <div className="font-semibold text-[#f7eed9]">{opt.label}</div>
+            {opt.description && <div className="mt-0.5 text-xs italic text-[#bcae92]">{opt.description}</div>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChooseCardsModal({
+  prompt,
+  dispatch,
+  onInspect,
+}: {
+  prompt: Extract<PendingPrompt, { type: "choose_cards" }>;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const toggle = (uid: string) => {
+    setSelected((prev) => {
+      if (prev.includes(uid)) return prev.filter((x) => x !== uid);
+      if (prev.length >= prompt.maxSelect) {
+        return prompt.maxSelect === 1 ? [uid] : prev;
+      }
+      return [...prev, uid];
+    });
+  };
+  const valid = selected.length >= prompt.minSelect && selected.length <= prompt.maxSelect;
+
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">Select Cards</div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+      <p className="mt-1 text-sm italic text-[#bcae92]">{prompt.body}</p>
+      <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+        {prompt.cards.map((c) => {
+          const isSel = selected.includes(c.uid);
+          return (
+            <button
+              key={c.uid}
+              onClick={() => toggle(c.uid)}
+              className={`flex flex-col gap-1 rounded-lg border p-1.5 transition ${
+                isSel ? "border-[#e4be6a] bg-[#2a2114] ring-2 ring-[#e4be6a]/55" : "border-white/15 bg-black/45"
+              }`}
+            >
+              <CardThumbnail card={c.card} className="w-full" />
+              <span className="truncate font-display text-[9px] font-bold text-[#f3e3be]">{c.card.name}</span>
+              <span
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInspect(c.card);
+                }}
+                className="font-mono text-[9px] text-[#d9b66b] hover:underline"
+              >
+                Inspect
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-5 flex items-center justify-between">
+        <span className="font-mono text-xs text-[#bcae92]">
+          Selected: {selected.length} (need {prompt.minSelect}–{prompt.maxSelect})
+        </span>
+        <button
+          disabled={!valid}
+          onClick={() => dispatch({ type: "CHOOSE_CARDS", selectedUids: selected })}
+          className="font-display rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-5 py-2 text-xs font-bold uppercase text-[#140e07] disabled:opacity-40"
+        >
+          Confirm Selection
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReorderCardsModal({
+  prompt,
+  dispatch,
+  onInspect,
+}: {
+  prompt: Extract<PendingPrompt, { type: "reorder_cards" }>;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  const [order, setOrder] = useState(prompt.cards);
+  const move = (idx: number, dir: -1 | 1) => {
+    const next = idx + dir;
+    if (next < 0 || next >= order.length) return;
+    const copy = [...order];
+    [copy[idx], copy[next]] = [copy[next], copy[idx]];
+    setOrder(copy);
+  };
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="br" />
+      <h2 className="font-arkham text-2xl text-[#faf0d7]">{prompt.title}</h2>
+      <p className="mt-1 text-sm italic text-[#bcae92]">{prompt.body}</p>
+      <div className="mt-4 space-y-2">
+        {order.map((c, idx) => (
+          <div key={c.uid} className="flex items-center justify-between rounded-lg border border-[#c9a24b]/35 bg-black/45 p-2.5">
+            <div className="flex items-center gap-3">
+              <span className="rounded bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-2 py-0.5 font-mono text-xs font-bold text-[#140e07]">
+                #{idx + 1}
+              </span>
+              <button onClick={() => onInspect(c.card)} className="font-arkham text-base text-[#f7eed9] hover:underline">
+                {c.card.name}
+              </button>
+            </div>
+            <div className="flex gap-1">
+              <button onClick={() => move(idx, -1)} disabled={idx === 0} className="rounded border border-[#c9a24b]/35 bg-black/50 p-1 text-[#e6c882] disabled:opacity-30">
+                <ArrowUp className="h-3.5 w-3.5" />
+              </button>
+              <button onClick={() => move(idx, 1)} disabled={idx === order.length - 1} className="rounded border border-[#c9a24b]/35 bg-black/50 p-1 text-[#e6c882] disabled:opacity-30">
+                <ArrowDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-5 flex justify-end">
+        <button
+          onClick={() => dispatch({ type: "SUBMIT_REORDER", orderedUids: order.map((c) => c.uid) })}
+          className="font-display rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-5 py-2 text-xs font-bold uppercase text-[#140e07]"
+        >
+          Confirm Order
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReactionModal({
+  prompt,
+  dispatch,
+}: {
+  prompt: Extract<PendingPrompt, { type: "reaction_window" }>;
+  dispatch: (action: GameAction) => void;
+}) {
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6" style={{ borderColor: "rgba(92, 214, 159, 0.48)" }}>
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="br" />
+      <div className="flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">
+        <Flame className="h-3.5 w-3.5" /> Reaction Window
+      </div>
+      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+      <p className="mt-2 font-story text-base text-[#dfd4bc]">{prompt.body}</p>
+      <div className="mt-4 flex flex-col gap-2">
+        {prompt.options.map((opt) => (
+          <button
+            key={opt.id}
+            onClick={() => dispatch({ type: "RESOLVE_REACTION", optionId: opt.id })}
+            className="rounded-xl border border-emerald-400/50 bg-[#0d2d22]/75 px-4 py-2.5 text-left text-sm font-semibold text-emerald-100 hover:bg-[#144736]"
+          >
+            {opt.label}
+          </button>
+        ))}
+        <button
+          onClick={() => dispatch({ type: "RESOLVE_REACTION", optionId: "skip" })}
+          className="rounded-xl border border-white/15 bg-black/45 px-4 py-2 text-center font-display text-xs font-bold uppercase tracking-wider text-[#bcae92] hover:border-[#c9a24b]/50"
+        >
+          Skip Reaction
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ResolutionModal({
+  state,
+  prompt,
+  dispatch,
+}: {
+  state: GameState;
+  prompt: Extract<PendingPrompt, { type: "resolution" }>;
+  dispatch: (action: GameAction) => void;
+}) {
+  const [litaTarget, setLitaTarget] = useState<string>(state.leadInvestigatorId);
+  const [upgrades, setUpgrades] = useState<Array<{ invId: string; addCode: string }>>([]);
+
+  const toggleUpgrade = (invId: string, addCode: string, cost: number) => {
+    const inv = state.investigators.find((i) => i.id === invId)!;
+    const spent = upgrades
+      .filter((u) => u.invId === invId)
+      .reduce((s, u) => s + (inv.cardsByCode[u.addCode]?.xp ?? getCoreUpgradeOptions(inv.card, 99).find((c) => c.code === u.addCode)?.xp ?? 0), 0);
+    const exists = upgrades.some((u) => u.invId === invId && u.addCode === addCode);
+    if (exists) {
+      setUpgrades((prev) => prev.filter((u) => !(u.invId === invId && u.addCode === addCode)));
+    } else if (spent + cost <= inv.xp) {
+      setUpgrades((prev) => [...prev, { invId, addCode }]);
+    }
+  };
+
+  return (
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6" data-testid="resolution-modal">
+      <ArtDecoCorner position="tl" />
+      <ArtDecoCorner position="tr" />
+      <ArtDecoCorner position="bl" />
+      <ArtDecoCorner position="br" />
+
+      <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#e2be71]">
+        <Trophy className="h-4 w-4" />
+        {prompt.outcome === "win"
+          ? "Campaign Victory!"
+          : prompt.outcome === "lose"
+          ? "Campaign Defeat"
+          : prompt.outcome === "survived"
+          ? "Campaign Survived"
+          : "Scenario Resolution"}
+      </div>
+      <h2 className="font-arkham mt-1 text-3xl text-[#faf0d7]">{prompt.title}</h2>
+
+      <div className="arkham-parchment mt-4 space-y-2 rounded-xl p-4 text-base leading-relaxed">
+        {prompt.body.map((b, i) => (
+          <p key={i}>{b}</p>
+        ))}
+      </div>
+
+      <div className="mt-4">
+        <ArtDecoDivider label="Case File Record" />
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-[#c9a24b]/40 bg-[#2c2111]/60 p-3 text-xs">
+          <div className="font-display text-[10px] font-bold uppercase tracking-wider text-[#efd084]">
+            Experience &amp; Victory Display
+          </div>
+          <div className="mt-1 font-mono text-xl font-bold text-[#ffefc8]">+{prompt.xpAwarded} XP</div>
+          {prompt.victoryDisplay.map((v) => (
+            <div key={v.code} className="flex justify-between text-[#e8dcc2]">
+              <span>{v.name}</span>
+              <span className="font-mono font-bold text-[#efd084]">V{v.victory}</span>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-lg border border-[#c9a24b]/30 bg-black/45 p-3 text-xs">
+          <div className="font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
+            Campaign Log Updates
+          </div>
+          <ul className="mt-1 space-y-1 text-[#dfd4bc]">
+            {prompt.campaignNotesAdded.map((n, i) => <li key={i}>• {n}</li>)}
+            {prompt.traumaNotes.map((t, i) => <li key={`t_${i}`} className="text-rose-300">• {t}</li>)}
+          </ul>
+        </div>
+      </div>
+
+      {prompt.litaAvailable && prompt.nextScenarioId && (
+        <div className="mt-4 rounded-lg border border-emerald-400/45 bg-[#0d2d22]/65 p-3 text-xs">
+          <div className="font-display font-bold uppercase tracking-wider text-emerald-200">
+            Add Lita Chantler (Story Asset) to deck:
+          </div>
+          <div className="mt-2 flex gap-2">
+            {state.investigators.map((i) => (
+              <button
+                key={i.id}
+                onClick={() => setLitaTarget(i.id)}
+                className={`rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase ${
+                  litaTarget === i.id
+                    ? "border border-emerald-300/70 bg-gradient-to-b from-[#256b52] to-[#123c2d] text-white"
+                    : "border border-white/15 bg-black/45 text-emerald-200"
+                }`}
+              >
+                {i.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {prompt.nextScenarioId && (
+        <div className="mt-4 rounded-lg border border-[#c9a24b]/30 bg-black/45 p-3">
+          <div className="mb-2 font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
+            Spend XP on Core Set Upgrades (Optional)
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {state.investigators.map((inv) => {
+              const opts = getCoreUpgradeOptions(inv.card, inv.xp).slice(0, 8);
+              const spent = upgrades
+                .filter((u) => u.invId === inv.id)
+                .reduce((s, u) => s + (opts.find((o) => o.code === u.addCode)?.xp ?? 0), 0);
+              return (
+                <div key={inv.id} className="text-xs">
+                  <div className="mb-1 font-arkham text-sm text-[#f6e7c4]">
+                    {inv.name} <span className="font-mono text-xs text-[#efd084]">({inv.xp - spent} XP left)</span>
+                  </div>
+                  <div className="max-h-32 space-y-1 overflow-y-auto">
+                    {opts.map((card) => {
+                      const picked = upgrades.some((u) => u.invId === inv.id && u.addCode === card.code);
+                      return (
+                        <button
+                          key={card.code}
+                          onClick={() => toggleUpgrade(inv.id, card.code, card.xp ?? 0)}
+                          className={`flex w-full items-center justify-between rounded border px-2 py-1 text-left text-[11px] ${
+                            picked ? "border-emerald-300/60 bg-[#0d2d22]/75 text-emerald-100" : "border-white/10 bg-[#14100d] text-[#d5c8ae]"
+                          }`}
+                        >
+                          <span className="truncate">{card.name}</span>
+                          <span className="flex items-center gap-1 font-mono font-bold text-[#efd084]">
+                            {picked && <Check className="h-3 w-3 text-emerald-300" />}
+                            {card.xp} XP
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {opts.length === 0 && <div className="text-[11px] italic text-[#8a7c64]">No affordable upgrades</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-5 flex justify-end">
+        <button
+          onClick={() =>
+            dispatch({
+              type: "PROCEED_RESOLUTION",
+              addLitaToInvId: prompt.litaAvailable ? litaTarget : undefined,
+              upgrades,
+            })
+          }
+          className="font-display rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] hover:brightness-110"
+        >
+          {prompt.nextScenarioId ? "Proceed to Next Scenario →" : "Close Campaign"}
+        </button>
+      </div>
+      <span className="hidden" dangerouslySetInnerHTML={{ __html: formatArkhamText("") }} />
+    </div>
+  );
+}

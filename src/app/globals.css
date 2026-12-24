@@ -1,0 +1,231 @@
+@import "tailwindcss";
+
+:root {
+  --background: #090807;
+  --foreground: #ede4d1;
+  --baize: #0c1715;
+  --mahogany: #18110d;
+  --brass: #c9a24b;
+  --brass-dim: rgba(201, 162, 75, 0.34);
+  --parchment: #e8dcc2;
+  --parchment-ink: #221912;
+  --font-sans: var(--font-crimson), Georgia, serif;
+  --font-serif: var(--font-cinzel), Georgia, serif;
+  --font-display: var(--font-cinzel), Georgia, serif;
+  color-scheme: dark;
+}
+
+body {
+  background-color: #090807;
+  background-image:
+    radial-gradient(ellipse 100% 60% at 50% -15%, rgba(201, 162, 75, 0.12), transparent 65%),
+    radial-gradient(ellipse 65% 55% at 8% 35%, rgba(16, 48, 40, 0.25), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 92% 75%, rgba(112, 24, 34, 0.16), transparent 65%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 244, 214, 0.012) 0px,
+      rgba(255, 244, 214, 0.012) 1px,
+      transparent 1px,
+      transparent 9px
+    );
+  color: var(--foreground);
+  font-family: var(--font-crimson), Georgia, serif;
+  min-height: 100vh;
+}
+
+.font-display {
+  font-family: var(--font-cinzel), Georgia, serif;
+}
+
+.font-arkham {
+  font-family: var(--font-fell), var(--font-cinzel), Georgia, serif;
+  letter-spacing: 0.03em;
+}
+
+.font-story {
+  font-family: var(--font-crimson), Georgia, serif;
+}
+
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+/* Dark Victorian baize card table */
+.arkham-table {
+  position: relative;
+  background:
+    radial-gradient(ellipse 85% 65% at 50% 45%, rgba(17, 46, 39, 0.62) 0%, rgba(9, 20, 18, 0.94) 68%, rgba(8, 12, 11, 0.98) 100%),
+    repeating-radial-gradient(circle at 0 0, rgba(255, 255, 255, 0.015) 0, rgba(255, 255, 255, 0.015) 1px, transparent 1px, transparent 5px);
+  border: 1px solid rgba(201, 162, 75, 0.36);
+  box-shadow:
+    inset 0 0 0 3px rgba(10, 9, 8, 0.8),
+    inset 0 0 0 4px rgba(201, 162, 75, 0.16),
+    inset 0 24px 60px rgba(0, 0, 0, 0.55),
+    0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+/* Leather-bound investigator desk panel */
+.arkham-panel {
+  position: relative;
+  background:
+    linear-gradient(165deg, rgba(26, 20, 16, 0.96) 0%, rgba(15, 13, 12, 0.98) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 214, 145, 0.14),
+    0 14px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* Keep legacy helper mapped to the leather panel */
+.brass-panel {
+  position: relative;
+  background:
+    linear-gradient(165deg, rgba(26, 20, 16, 0.96) 0%, rgba(15, 13, 12, 0.98) 100%);
+  border: 1px solid rgba(201, 162, 75, 0.3);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 214, 145, 0.14),
+    0 14px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* Weathered Arkham Investigator Journal / Case File Parchment */
+.arkham-parchment {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(255, 248, 230, 0.5), transparent 60%),
+    radial-gradient(ellipse at 90% 100%, rgba(158, 124, 74, 0.28), transparent 60%),
+    linear-gradient(180deg, #efe4ca 0%, #e4d4b2 55%, #d9c59d 100%);
+  color: #211811;
+  border: 1px solid rgba(133, 98, 49, 0.65);
+  box-shadow:
+    inset 0 0 28px rgba(102, 72, 34, 0.22),
+    inset 0 1px 0 rgba(255, 250, 238, 0.65),
+    0 18px 42px rgba(0, 0, 0, 0.65);
+}
+
+/* Tactile cardboard Arkham token chits */
+.arkham-chit {
+  border-radius: 9999px;
+  border-width: 1.5px;
+  border-style: solid;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+.arkham-chit-health {
+  border-color: rgba(235, 110, 110, 0.7);
+  background: linear-gradient(180deg, #7f1d27 0%, #440c12 100%);
+  color: #ffe2e4;
+}
+
+.arkham-chit-sanity {
+  border-color: rgba(114, 184, 240, 0.7);
+  background: linear-gradient(180deg, #1b4a78 0%, #0d253f 100%);
+  color: #dff0ff;
+}
+
+.arkham-chit-resource {
+  border-color: rgba(235, 190, 96, 0.75);
+  background: linear-gradient(180deg, #735015 0%, #3b2708 100%);
+  color: #ffefc7;
+}
+
+.arkham-chit-clue {
+  border-color: rgba(92, 214, 159, 0.7);
+  background: linear-gradient(180deg, #175c43 0%, #0a3022 100%);
+  color: #d8ffec;
+}
+
+.arkham-chit-doom {
+  border-color: rgba(214, 102, 112, 0.72);
+  background: linear-gradient(180deg, #5e1722 0%, #2c0910 100%);
+  color: #ffdbe0;
+}
+
+/* Card hover lift & physical tabletop shadow */
+.card-frame {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, filter 200ms ease;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(201, 162, 75, 0.25);
+}
+
+.card-frame:hover {
+  transform: translateY(-10px) scale(1.06) rotate(0deg) !important;
+  box-shadow:
+    0 20px 36px rgba(0, 0, 0, 0.8),
+    0 0 0 1.5px rgba(232, 194, 108, 0.85),
+    0 0 24px rgba(201, 162, 75, 0.25);
+  z-index: 35 !important;
+}
+
+/* Dynamic entry animations */
+@keyframes stageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tokenPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65) rotate(-14deg);
+  }
+  70% {
+    transform: scale(1.08) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes shadowBreathe {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(45, 212, 191, 0.16), inset 0 0 18px rgba(0, 0, 0, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(45, 212, 191, 0.36), inset 0 0 18px rgba(0, 0, 0, 0.6);
+  }
+}
+
+.turn-stage-enter {
+  animation: stageFadeIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chaos-token-pop {
+  animation: tokenPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-token-pop {
+  animation: tokenPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.shadow-card-pulse {
+  animation: shadowBreathe 3s ease-in-out infinite;
+}
+
+/* Subtle vintage scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 13, 11, 0.45);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(182, 141, 64, 0.42);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(214, 173, 92, 0.7);
+}
+
+.arkham-inline-text b {
+  font-weight: 700;
+}
+.arkham-inline-text i {
+  font-style: italic;
+}

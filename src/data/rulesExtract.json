@@ -1,0 +1,282 @@
+[
+  {
+    "id": "The_Golden_Rules",
+    "title": "The Golden Rule",
+    "text": "If the text of this Rules Reference directly contradicts the text of the Learn to Play book, the text of the Rules Reference takes precedence.\nIf the text of a card directly contradicts the text of either the Rules Reference or the Learn to Play book, the text of the card takes precedence."
+  },
+  {
+    "id": "The_Grim_Rule",
+    "title": "The Grim Rule",
+    "text": "If players are unable to find the answer to a rules or timing conflict in this Rules Reference, resolve the conflict in the manner that the players perceive as the worst possible at that moment with regards to winning the scenario, and continue with the game.\nWhen investigators are forced to make a choice and there are multiple valid options, the lead investigator decides between those options. The Grim Rule does not play a part in these choices.\nFor example: Locked Door reads “Attach to the location with the most clues,and without a Locked Door attached.” If there are 3 locations that are tied for the most clues, and none of them already have a Locked Door attached, the lead investigator decides between those 3 locations. Players are not forced to decide which of those 3 options would be the objectively worst option.\nThe Grim Rule only comes into effect if players are unable to find the answer to a rules or timing conflict, and are thus unable to continue playing the game. It is designed to keep the game moving when looking up the correct answer would be too time-consuming or inconvenient for the players. The Grim Rule is not an exhaustive answer to rules/timing conflicts."
+  },
+  {
+    "id": "Action",
+    "title": "Action",
+    "text": "During his or her turn, an investigator is permitted to take up to **three** actions. When performing an action, all costs of the action are first paid. Then, the consequences of the action resolve.\n- If an investigator is instructed to lose 1 or more actions, he or she has that many fewer actions to take during that round.\nSome card abilities grant investigators \"additional actions.\" If an investigator has one or more additional actions during his or her turn, the first action he or she takes that is able to qualify as that additional action automatically uses that additional action.\nFor example: Daisy Walker reads: \"You may take an additional action during your turn, which can only be used on Tome [action] abilities.\" The first time Daisy performs a Tome [action] ability each turn, it automatically uses up that additional action, and not one of Daisy’s three standard actions.\nIf an action qualifies as more than one of an investigator’s additional actions, he or she may choose which additional action is used.\nIf an effect causes an investigator to lose one or more actions, that investigator has that many fewer standard actions to take that turn (the investigator’s three standard actions are the ones that are \"lost\" first). If an investigator only has additional actions remaining, those are then lost, in an order of the investigator’s choosing.\nFor example: An effect causes Daisy to lose two actions. She has two fewer standard actions to take during her turn. She cannot choose to \"lose\" her additional action unless it is the only action she has remaining.\nFor a complete lis"
+  },
+  {
+    "id": "Attack_of_Opportunity",
+    "title": "Attack of Opportunity",
+    "text": "Each time an investigator is engaged with one or more ready enemies and takes an action other than to Fight, to Evade, or to activate a Parley or Resign ability, each of those enemies makes an attack of opportunity against the investigator, in the order of the investigator's choosing. Each attack deals that enemy's damage and horror to the investigator.\n- An attack of opportunity is made immediately after all costs of initiating the action that provoked the attack have been paid, but before the application of that action's effect upon the game state.\n- An ability that costs more than one action only provokes one attack of opportunity from each engaged enemy.\n- An enemy does not exhaust while making an attack of opportunity.\n- After all attacks of opportunity are made, continue with the resolution of the action which instigated the attack.\n- Attacks of opportunity count as enemy attacks for the purposes of card abilities.\nAttacks of Opportunity are only triggered when 1 or more of an investigator’s actions are being spent or used to trigger an ability or action. [free] abilities with a bold action designator do not provoke attacks of opportunity."
+  },
+  {
+    "id": "Automatic_Failure_Success",
+    "title": "Automatic Failure/Success",
+    "text": "Some card or token abilities may cause a skill test to automatically fail or to automatically succeed. If a skill test automatically fails or automatically succeeds, it does so during step \"ST.6\" of the \"[Skill Test Timing](#Skill_Test_Timing)\" process outlined.\n- If a skill test automatically fails, the investigator's total skill value for that test is considered 0.\n- If a skill test automatically succeeds, the total difficulty of that test is considered 0.\nSome card effects make an investigator automatically succeed or automatically fail a skill test. If this occurs, depending on the timing of such an effect, certain steps of the skill test may be skipped in their entirety.\n- If it is known that an investigator automatically succeeds or fails at a skill test before Step 3 (\"Reveal chaos token\") occurs, that step is skipped, along with Step 4. No chaos token(s) are revealed from the chaos bag, and the investigator immediately moves to Step 5. All other steps of the skill test resolve as normal.\n- If a chaos token effect causes an investigator to automatically succeed or fail at a skill test, continue with Steps 3 and 4, as normal.\n- If an ability \"automatically evades\" 1 or more enemies, this is not the same as automatically succeeding at an evasion attempt. As per the entry on \"Evade\" in the Rules Reference (see \"[Evade](#Evade)\"), if an ability automatically evades 1 or more enemies, no skill test is made for the evasion attempt whatsoever. Consequentially, because no skill test is made, it is not considered a \"successful\" evasion. The investigator simply follows the ste"
+  },
+  {
+    "id": "Chaos_Tokens",
+    "title": "Chaos Tokens",
+    "text": "Chaos tokens are revealed from the chaos bag during skill tests, to modify or influence the results of the skill test.\n[skull] [cultist] [elder_thing] [tablet] – If any of these tokens are revealed for a skill test, resolve the effect for that symbol as indicated on the scenario reference card for the current scenario.\n[auto_fail] – This is the auto-fail token. If this token is revealed for a skill test, it indicates the investigator automatically fails the test (see \"[Automatic Failure/Success](#Automatic_Failure_Success)\").\n[elder_sign] – This is the elder sign token. If this token is revealed for a skill test, resolve the [elder_sign] effect on the investigator card belonging to the player performing the skill test.\nIf a revealed chaos token (or the effect referenced by a chaos token) has a numerical modifier, that modifier is applied to the investigator's skill value for this test.\nSee \"[ST.3 Reveal chaos token](#Skill_Test_Timing)\"."
+  },
+  {
+    "id": "Clues",
+    "title": "Clues",
+    "text": "Clues represent the progress the investigators can make towards solving a mystery, unraveling a conspiracy, and/or advancing in a scenario.\n- The first time an investigator enters a location, that location is revealed (turned face-up) and a number of clues equal to that location's clue value are placed on that location (from the token pool). Most clue values are conveyed as a \"per investigator ([per_investigator])\" value. This may occur during setup.\n- A clue at a location can be discovered by successfully investigating the location (see \"[Investigate Action](#Investigate_Action)\" on page 13), or by a card ability. If an investigator discovers a clue, he or she takes the clue from the location and places it on his or her investigator card, under his or her control.\n- If there are no \"Objective – \" requirements for advancing the current act, during any investigator's turn the investigators may, as a group, spend the requisite number of clues (usually conveyed as a \"per investigator\" value) from their investigator cards to advance the act deck. This is normally done as a [free] player ability. Any or all investigators may contribute any number of clues towards the total number of clues required to advance the act.\n- A card ability that refers to clues \"at a location\" is referring to the undiscovered clues that are currently on that location.\nSee also: \"[Act Deck and Agenda Deck](#Act_Deck_and_Agenda_Deck)\", \"[Tokens, Running out of](#Tokens)\"."
+  },
+  {
+    "id": "Control",
+    "title": "Control",
+    "text": "See \"[Ownership and Control](#Ownership_and_Control)\"."
+  },
+  {
+    "id": "Costs",
+    "title": "Costs",
+    "text": "There are two types of costs in the game: resource costs and ability costs.\nA card's resource cost is the numerical value that must be paid (in resources) to play the card from hand. To pay a resource cost, an investigator takes the specified number of resources from his or her resource pool and places them in the token pool.\nSome triggered card abilities are presented in a \"cost: effect\" construct. In such a construct, the aspect preceding the colon indicates the ability costs that must be paid and any triggering conditions that must be met to trigger the ability. The aspect following the colon is the effect.\n- If multiple costs for a single card or ability require payment, those costs must be paid simultaneously.\n- Only the controller of a card or ability may pay its costs. Game elements another player controls may not be used to pay a cost.\n- When a player is exhausting, sacrificing, or otherwise using cards to pay costs, only cards that are in play and under that player’s control may be used, unless the cost specifies an out-of-play state.\n- If a cost requires a game element that is not in play, the player paying the cost may only use game elements that are in his or her game areas (such as his or her hand or deck) to pay the cost.\n- If the investigators are instructed to pay a cost as a group, each investigator (or each investigator in the group defined by the ability) may contribute to paying the cost.\n- An ability cannot initiate – and therefore its costs cannot be paid – if the resolution of its effect will not change the game state.\n- If an investigator takes damag"
+  },
+  {
+    "id": "Dealing_Damage_Horror",
+    "title": "Dealing Damage/Horror",
+    "text": "There are two types of afflictions that may beset an investigator in the game: damage and horror. Damage afflicts an investigator's health, and horror afflicts an investigator's sanity.\nWhen an investigator or enemy is dealt damage and/or horror, follow these steps, in order:\n1. Assign Damage/Horror: Determine the amount of damage and/or horror being dealt. Place damage and/or horror tokens equal to the amount of damage and horror being dealt next to the cards that will be taking the damage/horror.\n- When an investigator is dealt damage or horror, that investigator may assign it to eligible asset cards he or she controls. To be eligible, an asset card must have health in order to be assigned damage, and it must have sanity in order to be assigned horror.\n- An asset cannot be assigned damage beyond the amount of damage it would take to defeat the card, and cannot be assigned horror beyond the amount of horror it would take to defeat the card.\n- All damage/horror that cannot be assigned to an asset must be assigned to the investigator.\n2. Apply Damage/Horror: Any assigned damage/horror that has not been prevented is now placed on each card to which it has been assigned, simultaneously. If no damage/horror is applied in this step, no damage/horror has been successfully dealt.\n- Abilities that prevent, reduce, or reassign damage and/or horror that is being dealt are resolved between steps 1 and 2.\n- After applying damage/horror, if an investigator has damage equal to or higher than his or her health or horror equal to or higher than his or her sanity, he or she is defeated. Whe"
+  },
+  {
+    "id": "Defeat",
+    "title": "Defeat",
+    "text": "Taking damage and/or horror may cause an investigator, enemy, or asset to be defeated.\n- If an investigator has as much or more damage on it as it has health (or as much or more horror on it as it has sanity), that investigator is defeated. An investigator might also be defeated by a card ability. When an investigator is defeated, he or she is eliminated from the scenario (see \"[Elimination](#Elimination)\").\n- In campaign play, an investigator that is defeated by taking damage equal to his or her health suffers 1 physical trauma. An investigator that is defeated by taking horror equal to his or her sanity suffers 1 mental trauma. Taking trauma may cause an investigator to be **killed** or driven **insane** (see \"[Campaign Play](#Campaign_Play)\" for more information).\n- If an enemy has as much or more damage on it as it has health, that enemy is defeated and placed on the encounter discard pile (or on its owner's discard pile if it is a weakness).\n- If an asset with a health value has as much or more damage than it has health, it is defeated. If an asset with a sanity value has as much or more horror than it has sanity, it is defeated. A defeated asset is placed on its owner's discard pile."
+  },
+  {
+    "id": "Direct_Damage_Direct_Horror",
+    "title": "Direct Damage, Direct Horror",
+    "text": "If an ability causes a card to take direct damage or direct horror, that damage or horror must be assigned directly to the specified card, and cannot be assigned or re-assigned elsewhere."
+  },
+  {
+    "id": "Doom",
+    "title": "Doom",
+    "text": "Doom represents the progress the forces of the Mythos make towards completing foul rituals, summoning cosmic entities, and/or advancing a scenario's agenda.\n- During each Mythos phase, 1 doom is placed on the current agenda (see \"[I. Mythos phase](#Mythos_Phase)\").\n- If there are no \"Objective – \" requirements for advancing the current agenda and the requisite amount of doom is in play (among the agenda and all cards in play), the agenda advances during the \"Check doom threshold\" step of the Mythos phase. Unless a card otherwise specifies that it can advance the agenda, this is the only time at which the agenda can advance.\n- Doom on cards other than the agenda (such as enemies, allies, locations, etc.) counts towards the amount of doom in play.\nSee also: \"[Act Deck and Agenda Deck](#Act_Deck_and_Agenda_Deck)\", \"[Tokens, Running out of](#Tokens)\"."
+  },
+  {
+    "id": "Drawing_Cards",
+    "title": "Drawing Cards",
+    "text": "When a player is instructed to draw one or more cards, those cards are drawn from the top of his or her investigator deck and added to his or her hand.\nWhen a player is instructed to draw one or more encounter cards, those cards are drawn from the top of the encounter deck, and resolved following the rules for drawing encounter cards under framework step \"[1.4 Each investigator draws 1 encounter card](#Mythos_Phase)\".\n- When a player draws two or more cards as the result of a single ability or game step, those cards are drawn simultaneously. If a deck empties middraw, reset the deck and complete the draw.\n- There is no limit to the number of cards a player may draw each round.\n- If an investigator with an empty investigator deck needs to draw a card, that investigator shuffles his or her discard pile back into their deck, then draws the card, and upon completion of the entire draw takes one horror.\nIf a card explicitly adds a card to an investigator’s hand without using the word “draw,” it does not count as “drawing” a card for the purposes of other card effects. (Note that some abilities such as relevation abilities on weaknesses and [[Dilemma]] cards trigger regardless of whether the card is “drawn” or “added” to your hand.)"
+  },
+  {
+    "id": "Elimination",
+    "title": "Elimination",
+    "text": "A player is eliminated from a scenario any time his or her investigator is defeated, or if he or she resigns. The only manner in which eliminated investigators interact with the game is when establishing \"per investigator\" values (see \"[Per Investigator](#Per_Investigator)\"). Any time a player is eliminated:\n1. For the purpose of resolving weakness cards, the game has ended for the eliminated investigator. Trigger any “when the game ends” abilities on each weakness the eliminated investigator owns that is in play. Then, remove those weaknesses from the game.\n2. The cards he or she controls in play and all of the cards in his or her out-of-play areas (such as hand, deck, discard pile) are removed from the game.\n- Any card that player owns but does not control that is in play remains in play, but if that card leaves play it is removed from the game.\n3. All clue tokens that player possesses are placed at the location the investigator was at when he or she was eliminated, and all of that player's resource tokens are returned to the token pool.\n4. All enemies engaged with that player are placed at the location the investigator was at when he or she was eliminated, unengaged but otherwise maintaining their current game state.\n5. All other cards in the eliminated investigator's threat area are placed in the appropriate discard pile.\n6. If the lead investigator is eliminated, the remaining players (if any) choose a new lead investigator.\n7. If there are no remaining players, the scenario ends. Refer to \"no resolution was reached\" entry for that scenario in the campaign guide."
+  },
+  {
+    "id": "Enemy_Engagement",
+    "title": "Enemy Engagement",
+    "text": "While an enemy card is in play, it is either engaged with an investigator (and placed in that investigator's threat area), or it is unengaged and at a location (and placed at that location). Each enemy in an investigator's threat area is considered to be at the same location as that investigator, and should the investigator move, the enemy remains engaged and moves to the new location simultaneously with the investigator.\nAny time a ready unengaged enemy is at the same location as an investigator, it engages that investigator, and is placed in that investigator's threat area. If there are multiple investigators at the same location as a ready unengaged enemy, follow the enemy's prey instructions to determine which investigator is engaged. There is no limit on the number of enemies that can be engaged with a single investigator.\nFor example, a ready unengaged enemy immediately engages if:\n- It spawns at the same location as an investigator,\n- It moves into the same location as an investigator,\n- An investigator moves into the same location as it.\nAn exhausted unengaged enemy does not engage, but if an exhausted enemy at the same location as an investigator becomes ready, it engages as soon as it is readied.\n- Note: An enemy with the [Aloof](#Aloof) keyword does not engage in the manner described above.See \"[Engage Action](#Engage_Action)\"."
+  },
+  {
+    "id": "Enemy_Phase_Placeholder",
+    "title": "Enemy Phase",
+    "text": "See \"[III. Enemy phase](#Enemy_Phase)\"."
+  },
+  {
+    "id": "Engage_Action",
+    "title": "Engage Action",
+    "text": "\"Engage\" is an action an investigator may take during his or her turn in the investigation phase.\nTo engage an enemy at the same location (for example, this could be done to engage an exhausted enemy, an aloof enemy, or an enemy engaged with another investigator), an investigator places the chosen enemy in his or her threat area. The investigator and the enemy are now engaged.\n- An investigator may perform the engage action to engage an enemy that is engaged with a different investigator at the same location. The enemy simultaneously disengages from the previous investigator and engages the investigator performing the action.\n- An investigator cannot use the engage action to engage an enemy he or she is already engaged with.\nWhen an investigator engages an enemy, that enemy has also engaged that investigator, and vice-versa. There is no difference between engaging an enemy and being engaged by an enemy. Effects that trigger \"after an enemy engages you\" will trigger at the same time as effects that trigger \"after you engage an enemy.\""
+  },
+  {
+    "id": "Evade",
+    "title": "Evade, Evade Action",
+    "text": "\"Evade\" is an action an investigator may take during his or her turn in the investigation phase.\nTo evade an enemy engaged with an investigator, that investigator makes an agility test against the enemy's evade value (see \"[Skill Tests](#Skill_Tests)\").\nIf the test is successful, the investigator successfully evades the enemy (see below). (This occurs during step 7 of the skill test, per \"[ST.7 Apply skill test results](#Skill_Test_Timing)\".)\nIf the test fails, the investigator does not evade the enemy, and it remains engaged with him or her.\n- If an ability \"automatically\" evades 1 or more enemies, no skill test is made for the evasion attempt.\n- Any time an enemy is evaded (whether by an evade action, or by card ability), the enemy is exhausted (if it was ready) and the engagement is broken. Move the enemy from the investigator's threat area to the investigator's location to mark that it is no longer engaged with that investigator.\n- Unlike the fight and engage action, an investigator can only perform an evade action against an enemy engaged with him or her."
+  },
+  {
+    "id": "Exhaust",
+    "title": "Exhaust, Exhausted",
+    "text": "Occasionally, a card ability or game step will cause a card to exhaust to indicate it has been used to perform a function. When a card exhausts, it is rotated 90 degrees. A card in this state is said to be exhausted.\n- An exhausted card cannot exhaust again until it is ready (typically by a game step or card ability)."
+  },
+  {
+    "id": "Fast",
+    "title": "Fast",
+    "text": "Fast is a keyword ability. A fast card does not cost an action to be played and is not played using the \"Play\" action.\n- A fast event card may be played from a player's hand any time its play instructions specify. If the instructions specify when/after a timing point, the card may be played as if the described timing point were a triggering condition for playing the card. If the instructions specify a duration or period of time, the card may be played during any player window within that period. If the instructions specify both a when/after timing point and a duration or period of time, the card may be played in reference to any instance of the specified triggering condition within that time period.\n- A fast asset may be played by an investigator during any player window on his or her turn.\n- Because fast cards do not cost actions to play, they do not provoke attacks of opportunity (see \"[Attack of Opportunity](#Attack_of_Opportunity)\")."
+  },
+  {
+    "id": "Fight_Action",
+    "title": "Fight Action",
+    "text": "\"Fight\" is an action an investigator may take during his or her turn in the investigation phase.\nTo fight an enemy at his or her location, an investigator resolves an attack against that enemy by making a combat test against the enemy's fight value (see \"[Skill Tests](#Skill_Tests)\").\nIf the test is successful, the attack succeeds and damage is dealt to the attacked enemy. The default damage dealt by an attack is 1. Some weapons, spells, or other special attacks may modify this damage. (This occurs during step 7 of the skill test, per \"[ST.7 Apply skill test results](#Skill_Test_Timing)\".)\nIf the test fails, no damage is dealt to the attacked enemy. However, if an investigator fails this test against an enemy that is engaged with another single investigator, the damage of the attack is dealt to the investigator engaged with that enemy.\n- An investigator may fight any enemy at his or her location, including: an enemy he or she is engaged with, an unengaged enemy at the same location, or an enemy engaged with another investigator who is at the same location."
+  },
+  {
+    "id": "Forced_Abilities",
+    "title": "Forced Abilities",
+    "text": "See \"[Ability](#Abilities_Forced_Abilities)\"."
+  },
+  {
+    "id": "Hand_Size",
+    "title": "Hand Size",
+    "text": "See \"[IV. Upkeep phase](#Upkeep_Phase)\"."
+  },
+  {
+    "id": "Heal",
+    "title": "Heal",
+    "text": "\"Heal\" is an instruction to remove the indicated amount of damage or the indicated amount of horror from a card.\n- If a card is healed for more damage or horror than it currently has on it, remove as much of the indicated amount as possible."
+  },
+  {
+    "id": "Hunter",
+    "title": "Hunter",
+    "text": "Hunter is a keyword ability.\nDuring the enemy phase (in [framework step 3.2](#Enemy_Phase)), each ready, unengaged enemy with the hunter keyword moves to a connecting location, along the shortest path towards the nearest investigator. Enemies at a location with one or more investigators do not move.\n- If there are multiple equidistant investigators who qualify as \"the nearest investigator,\" the enemy moves towards the one of those who best meets its prey instructions. If none do, or if the enemy has no prey instructions, the lead investigator may choose an investigator for the enemy to move towards.\n- If a hunter enemy would be compelled to a location to which the move is blocked by a card ability, the enemy does not move.\nSee also: \"[Prey](#Prey)\"."
+  },
+  {
+    "id": "Investigate_Action",
+    "title": "Investigate Action",
+    "text": "\"Investigate\" is an action an investigator may take during his or her turn in the investigation phase.\nEach time an investigator takes this action, he or she makes an intellect test against the shroud value of that location (see \"[Skill Tests](#Skill_Tests)\").\nIf the test is successful, the investigator has succeeded in investigating the location, he or she discovers one clue at the location. (This occurs during step 7 of the skill test, per \"[ST.7 Apply skill test results](#Skill_Test_Timing)\".)\nAny time an investigator discovers a clue from a location, that player takes the clue from the location and places it on his or her investigator card, under his or her control.\nIf the test is failed, the investigator has failed in investigating the location. No clues are discovered during step 7 of the skill test."
+  },
+  {
+    "id": "Investigation_Phase_Placeholder",
+    "title": "Investigation Phase",
+    "text": "See \"[II. Investigation phase](#Investigation_Phase)\"."
+  },
+  {
+    "id": "Killed_Insane_Investigators",
+    "title": "Killed/Insane Investigators",
+    "text": "During campaign play, investigators who are killed or driven insane must be recorded in your campaign log and cannot be used for the remainder of the campaign.\n- An investigator with physical trauma equal to or higher than his or her printed health is killed.\n- An investigator with mental trauma equal to or higher than his or her printed sanity is driven insane.\n- An investigator may also be killed or driven insane by card ability, or during a scenario's resolution.\n- When playing a standalone scenario, there is no practical difference between being killed, driven insane, or defeated.\nSee \"[Campaign Play](#Campaign_Play)\"."
+  },
+  {
+    "id": "Lead_Investigator",
+    "title": "Lead Investigator",
+    "text": "The lead investigator is sometimes required to make important scenario decisions. At the beginning of a scenario, the investigators choose a lead investigator. If they cannot agree on a choice, a lead investigator is chosen at random.\n- If there are ever multiple valid options for a choice or decision that must be made *(for example, a hunter enemy that could move in two different directions)*, the lead investigator is the final arbiter in choosing among those options.\n- If the lead investigator is eliminated, the remaining players (if any) choose a new lead investigator."
+  },
+  {
+    "id": "Massive",
+    "title": "Massive",
+    "text": "Massive is a keyword ability. A ready enemy with the massive keyword is considered to be engaged with each investigator at the same location as it.\n- An exhausted enemy with the massive keyword is not considered to be engaged with any investigators.\n- An enemy with the massive keyword cannot be placed in an investigator's threat area.\n- When an enemy with the massive keyword attacks during the enemy phase, resolve its (full) attack against each investigator it is engaged with, one investigator at a time. The lead investigator chooses the order in which these attacks resolve. The massive enemy does not exhaust until its final attack of the phase resolves.\n- When an enemy with the massive keyword makes an attack of opportunity, that attack only resolves against the investigator who provoked the attack.\n- A massive enemy does not move with an engaged investigator who moves away from the massive enemy's location.\n- If an investigator fails a combat test against a massive enemy, no damage is dealt to the engaged investigators."
+  },
+  {
+    "id": "Modifiers",
+    "title": "Modifiers",
+    "text": "Some abilities cause values or quantities of characteristics to be modified. The game state constantly checks and (if necessary) updates the count of any variable value or quantity that is being modified.\nAny time a new modifier is applied (or removed), the entire quantity is recalculated from the start, considering the unmodified base value and all active modifiers.\n- When calculating a value, treat all modifiers as being applied simultaneously. However, while performing the calculation, all additive and subtractive modifiers are calculated before doubling and/or halving modifiers.\n- Fractional values are rounded up after all modifiers have been applied.\n- A quantity on a card (such as a stat, an icon, a number of instances of a trait or keyword) cannot be reduced so that it functions with a value below zero. Negative modifiers in excess of a value's current quantity can be applied, but, after all active modifiers have been applied, any resultant value below zero is treated as zero. (For example: Danny tests agility and reveals a –8 chaos token. When applied to his agility of 4, this would reduce his skill value to –4. However, his agility cannot be reduced so that it functions with a value below zero. While the –8 modifier still exists, his agility is treated as zero. If Danny were to play \"Lucky!\" to receive a +2 bonus to the test, this bonus would not be applied to the functioning skill value of zero; but rather, it is applied in conjunction with all active modifiers. Danny's agility would then be calculated as follows: base skill 4, –8 from chaos token, +2 from \"Lucky!"
+  },
+  {
+    "id": "Move_Action",
+    "title": "Move Action",
+    "text": "\"Move\" is an action an investigator may take during his or her turn in the investigation phase.\nWhen an investigator takes this action, move that investigator (using his or her mini card) to any other location that is marked as a connecting location on his or her current location (see \"[Move](#Move)\")."
+  },
+  {
+    "id": "Mulligan",
+    "title": "Mulligan",
+    "text": "After a player draws a starting hand during setup, that player has a single opportunity to declare a mulligan on any number of the drawn cards he or she does not wish to keep in his or her starting hand. These cards are set aside, and an equivalent number of cards are drawn and added to the player's starting hand. The set-aside cards are then shuffled back into the player's deck.\n- Players take or forgo the opportunity to mulligan in player order."
+  },
+  {
+    "id": "Mythos_Phase_Placeholder",
+    "title": "Mythos Phase",
+    "text": "See \"[I. Mythos phase](#Mythos_Phase)\"."
+  },
+  {
+    "id": "Parley",
+    "title": "Parley",
+    "text": "Some abilities are identified with a **Parley** action designator. Such abilities are initiated using the \"Activate\" action (see \"[Activate Action](#Activate_Action)\")."
+  },
+  {
+    "id": "Per_Investigator",
+    "title": "Per Investigator ([per_investigator])",
+    "text": "When the [per_investigator] symbol appears after a value, that value is multiplied by the number of investigators who started the scenario.\n- The \"per investigator\" multiplication is done before all other modifiers, and the product of this multiplication is treated as the printed value of the card.\n- Text that uses the phrase \"per investigator\" also counts the number of investigators who started the scenario, and is applied before all other modifiers.\n- If investigators have been eliminated from the scenario, they still count toward \"per investigator\" values."
+  },
+  {
+    "id": "Peril",
+    "title": "Peril",
+    "text": "Peril is a keyword ability.\nWhile resolving the drawing of an encounter card with the peril keyword, an investigator cannot confer with the other players. Those players cannot play cards, trigger abilities, or commit cards to that investigator's skill test(s) while the peril encounter is resolving."
+  },
+  {
+    "id": "Play_Action",
+    "title": "Play Action",
+    "text": "\"Play\" is an action an investigator may take during his or her turn in the investigation phase.\nWhen an investigator takes this action, that investigator selects an asset or event card in his or her hand, pays its resource cost, and plays it (see \"[Play](#Play)\").\n- Cards with the \"fast\" keyword are not played by using this action (see \"[Fast](#Fast)\").\n- Skill cards are not \"played.\" These cards are *committed* to a skill test from a player's hand in order to use their abilities."
+  },
+  {
+    "id": "Prey",
+    "title": "Prey",
+    "text": "Given the opportunity, some enemies will pursue a defined investigator. These enemies are identified with the bold word \"**Prey**\" in their text box, followed by instructions on whom they should engage.\n- If an enemy that is about to automatically engage an investigator at its location has multiple options of whom to engage, that enemy engages the investigator who best meets its \"prey\" instructions (if multiple investigators are tied in meeting these instructions, the lead investigator may decide among them) (see \"[Enemy Engagement](#Enemy_Engagement)\").\n- If an enemy that is moving towards the nearest investigator has a choice between multiple equidistant investigators, that enemy must select among those investigators the one who best meets its \"prey\" instructions. (If multiple equidistant investigators meet the prey criteria, the lead investigator decides among those investigators. See \"[Hunter](#Hunter)\".)\n- If an enemy's prey instructions contain the word \"only,\" that enemy only moves towards and engages that investigator (as if it were the only investigator in play), and ignores all other investigators while moving and engaging. Other investigators may use the engage action or card abilities to engage the enemy.\n- Prey has no immediate effect on where an enemy will spawn (see \"[Spawn](#Spawn)\")."
+  },
+  {
+    "id": "Reaction_Opportunities",
+    "title": "Reaction Opportunities",
+    "text": "When a triggering condition resolves, investigators are granted the opportunity to resolve [reaction] abilities in response to that triggering condition. It is only after all investigators have passed their reaction opportunity that the game moves forward.\nUsing a [reaction] ability in response to a triggering condition does not prevent other [reaction] abilities from being used in response to that same triggering condition.\nFor example: Roland has just defeated an enemy and wishes to trigger his [reaction] ability: “After you defeat an enemy: Discover 1 clue at your location.” He discovers 1 clue at his location. He may then play Evidence! in response to defeating that same enemy. As both cards have the same triggering condition (“After you defeat an enemy”), triggering one of these reactions does not prevent Roland from triggering the other."
+  },
+  {
+    "id": "Resign",
+    "title": "Resign",
+    "text": "Some abilities are identified with a Resign action designator. Such abilities are initiated using the \"Activate\" action (see \"[Activate Action](#Activate_Action)\").\n- When an investigator resigns, the investigator is eliminated by resignation (see \"[Elimination](#Elimination)\".) An investigator who resigns is not considered to have been defeated."
+  },
+  {
+    "id": "Resource_Action",
+    "title": "Resource Action",
+    "text": "\"Resource\" is an action an investigator may take during his or her turn in the investigation phase.\nWhen an investigator takes this action, that investigator gains one resource by taking it from the token pool and adding it to his or her resource pool."
+  },
+  {
+    "id": "Retaliate",
+    "title": "Retaliate",
+    "text": "Retaliate is a keyword ability.\nEach time an investigator fails a skill test while attacking a ready enemy with the retaliate keyword, after applying all results for that skill test, that enemy performs an attack against the attacking investigator. An enemy does not exhaust after performing a retaliate attack.\n- This attack occurs whether the enemy is engaged with the attacking investigator or not."
+  },
+  {
+    "id": "Revelation",
+    "title": "Revelation",
+    "text": "A revelation ability may appear on encounter cards or on weakness cards.\n- When an investigator draws an encounter card, that investigator must resolve all \"Revelation – \" abilities on the card. This occurs before the card enters play, or in the case of a treachery card, before it is placed in the discard pile.\n- When a weakness card enters an investigator's hand, that investigator must immediately resolve all revelation abilities on the card as if it were just drawn."
+  },
+  {
+    "id": "Skill_Tests",
+    "title": "Skill Tests",
+    "text": "A number of situations in the game require an investigator to make a skill test, using one of his or her four skills: willpower ([willpower]), intellect ([intellect]), combat ([combat]), or agility ([agility]). A skill test pits the investigator's value in a specified skill against a difficulty value that is determined by the ability or game step that initiated the test. The investigator is attempting to match or exceed this difficulty value in order to succeed at the test.\nA skill test is often referred to as a test of the specified skill. (For example: \"agility test,\" \"combat test,\" \"willpower test,\" or \"intellect test.\")\nSee \"[Skill Test Timing](#Skill_Test_Timing)\"."
+  },
+  {
+    "id": "Slots",
+    "title": "Slots",
+    "text": "Each investigator has a number of specific slots that can be filled at any given moment. Each asset in an investigator's play area or threat area with a slot symbol is held in a slot of that type. Slots limit the number of asset cards the investigator is permitted to have in play simultaneously.\nThe slots normally available to an investigator are:\n- 1 accessory slot\n- 1 body slot\n- 1 ally slot\n- 2 hand slots\n- 2 arcane slots\n- 1 tarot slot\nIf an asset has no slot symbols on it, it does not take up any of the above slots. There is no limit to the number of slot-less assets an investigator can have in play.\nIf an investigator is at his or her slot limit for a type of asset and wishes to play or gain control of a different asset that would use that slot, the investigator must choose and discard other assets under his or her control simultaneously with the new asset entering the slot."
+  },
+  {
+    "id": "Spawn",
+    "title": "Spawn",
+    "text": "Some enemies, when drawn from the encounter deck, spawn in a particular location, indicated by a bold \"**Spawn**\" instruction in the text box.\n- An enemy's spawn instruction resolves as the enemy enters play, regardless of how it entered play.\n- If an enemy has no spawn instruction, it spawns engaged with the investigator who drew it.\n- If an enemy has no legal location to spawn at (for example, if its spawn instruction directs it to a specific location that is not in play, or if no location in play satisfies its \"spawn\" instruction), it does not spawn, and is discarded instead.\n- If an enemy's spawn instruction has multiple valid locations, the investigator spawning that enemy decides among those locations.\n- If a card ability instructs the players to spawn an enemy in a particular location *(for example: \"Search the encounter deck for an Acolyte and spawn it in Southside\")*, treat the ability causing the card to enter play as the enemy's spawn instruction, overriding any other spawn instruction."
+  },
+  {
+    "id": "Surge",
+    "title": "Surge",
+    "text": "Surge is a keyword ability.\nAfter drawing and resolving an encounter with the surge keyword, an investigator must draw another card from the encounter deck.\n- If a card with the surge keyword is drawn during setup, the surge keyword does resolve."
+  },
+  {
+    "id": "Taking_Damage_Horror",
+    "title": "Taking Damage/Horror",
+    "text": "\"Take X damage\" is shorthand for \"deal X damage to your investigator.\" \"Take X horror\" is shorthand for \"deal X horror to your investigator.\"\nSee \"[Dealing Damage/Horror](#Dealing_Damage_Horror)\"."
+  },
+  {
+    "id": "Threat_Area",
+    "title": "Threat Area",
+    "text": "An investigator's threat area is a play area in which encounter cards currently engaged with and/or affecting an investigator are placed.\n- The cards in an investigator's threat area are at the same location as the investigator."
+  },
+  {
+    "id": "Unique",
+    "title": "Unique (✷)",
+    "text": "A card with the ✷ symbol before its card title is a unique card. There can be no more than one instance of each unique card, by title, in play at any given time.\n- A player cannot bring into play a unique card if a copy of that card (by title) is already in play.\n- If a unique encounter card that shares a title with a unique player card would enter play, discard the player card simultaneously as the encounter card enters play."
+  },
+  {
+    "id": "Upkeep_Phase_Placeholdler",
+    "title": "Upkeep Phase",
+    "text": "See \"[IV. Upkeep phase](#Upkeep_Phase)\"."
+  },
+  {
+    "id": "Uses",
+    "title": "Uses (X \"type\")",
+    "text": "Uses is a keyword ability.\nWhen a card bearing this keyword enters play, place a number of resource tokens equal to the value (X), from the token pool, on the card. The word following the value establishes and identifies the type of uses this card bears. The resource tokens placed on the card are considered uses of the established type, and are not considered resource tokens.\n- Each card bearing this keyword also has an ability which references the type of use established by the keyword as a part of its cost. When such an ability spends a use, a token of that type must be removed from the card bearing the ability.\n- Other cards may reference and interact with uses of a specified type, usually by adding uses of that type to a card, or using uses of that type for other purposes.\n- A card cannot bear uses of a type other than that established by its own \"Uses (X type)\" keyword. (For example, a card with \"Uses (4 ammo)\" cannot gain charges.)\n- Some cards with this keyword bear text that causes the card to be discarded if it has no uses remaining. If the card contains no such text, it remains in play even if out of uses."
+  },
+  {
+    "id": "Victory_Display_Victory_Points",
+    "title": "Victory Display, Victory Points",
+    "text": "Some encounter cards are worth victory points. The text **Victory X** indicates that a card is worth X victory points.\nAn encounter card worth victory points that is overcome by the investigators is stored in the victory display until the end of the scenario. The victory display is an out-of-play game area shared by all players. Upon completion of the scenario, the cards in the victory display provide experience, which can be used to upgrade an investigator's deck (see \"[Campaign Play](#Campaign_Play)\").\n- As a victory point enemy is defeated, place the card in the victory display instead of in the discard pile.\n- At the end of a scenario, place each victory point location that is in play, revealed, and with no clues on it in the victory display.\n- As a victory point treachery card completes its resolution, place it in the victory display instead of in the discard pile."
+  },
+  {
+    "id": "Weakness",
+    "title": "Weakness",
+    "text": "Weakness is a card sub-type. These cards represent character flaws, curses, madnesses, injuries, tasks, enemies, or story elements that are part of an investigator's backstory, or that are acquired over the course of a campaign. Weakness cards are resolved differently depending upon their cardtype.\n- When an investigator draws a weakness with an encounter cardtype (for example, an enemy or a treachery weakness), resolve that card as if it were just drawn from the encounter deck.\n- Weaknesses with an encounter cardtype (such as enemies or treacheries) are considered to be player cards while they are in their bearer’s deck, and are considered to be encounter cards while they are being resolved, and once they have entered play. Before a weakness with an encounter cardtype is resolved, it is still considered to be a player card.\n- When an investigator draws a weakness with a player cardtype (for example, an asset, an event, or a skill weakness), resolve any Revelation effects on the card, and add it to that investigator's hand. The card may then be used as any other player card of its type.\n- If a weakness enters an investigator's hand in a manner that did not involve drawing the card, that investigator must resolve the card (including any Revelation abilities) as if he or she had just drawn it.\n- The bearer of a weakness is the investigator who started the game with the weakness in their deck or play area.\n- If a weakness is added to a player’s deck, hand, or threat area during the play of a scenario, that weakness remains a part of that investigator's deck for the rest of the"
+  }
+]

@@ -1,0 +1,327 @@
+"use client";
+
+import { Footprints, Search, AlertTriangle, Lock, Eye, Hand } from "lucide-react";
+import { ArkhamCard, GameAction, GameState, LocationInstance } from "@/engine/types";
+import {
+  getEnemyFight,
+  getEnemyMaxHealth,
+  getInvestigator,
+  getLocationConnections,
+  getLocationShroud,
+  getLocationSymbol,
+  getMoveTargets,
+} from "@/engine/queries";
+import { ArtDecoDivider, ClueChit, LocationSymbolBadge, SkullTokenSvg } from "./ArkhamSymbols";
+import { getCardImageUrl } from "./CardVisual";
+
+export function LocationMap({
+  state,
+  dispatch,
+  onInspect,
+}: {
+  state: GameState;
+  dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+}) {
+  const activeInv = getInvestigator(state, state.activeInvestigatorId);
+  const canAct =
+    state.phase === "investigation" &&
+    !state.pendingPrompt &&
+    !activeInv.eliminated &&
+    !activeInv.turnEnded &&
+    activeInv.actionsRemaining > 0;
+  const moveTargetIds = new Set(canAct ? getMoveTargets(state, activeInv.locationId).map((l) => l.id) : []);
+
+  const maxRow = Math.max(0, ...state.locations.map((l) => l.gridRow));
+  const maxCol = Math.max(0, ...state.locations.map((l) => l.gridCol));
+  const cols = Math.max(3, maxCol + 1);
+  const rows = Math.max(1, maxRow + 1);
+
+  const cellW = cols >= 4 ? 178 : 226;
+  const cellH = rows >= 3 ? 174 : 182;
+  const padX = 10;
+  const padY = 12;
+  const svgW = cols * cellW + padX * 2;
+  const svgH = rows * cellH + padY * 2;
+
+  const centerOf = (loc: LocationInstance) => ({
+    x: padX + loc.gridCol * cellW + cellW / 2,
+    y: padY + loc.gridRow * cellH + cellH / 2,
+  });
+
+  const edges: Array<{ a: LocationInstance; b: LocationInstance; key: string }> = [];
+  const seen = new Set<string>();
+  for (const loc of state.locations) {
+    for (const targetId of getLocationConnections(state, loc)) {
+      const target = state.locations.find((l) => l.id === targetId);
+      if (!target) continue;
+      const key = [loc.id, target.id].sort().join("-");
+      if (!seen.has(key)) {
+        seen.add(key);
+        edges.push({ a: loc, b: target, key });
+      }
+    }
+  }
+
+  return (
+    <div className="relative overflow-x-auto">
+      <ArtDecoDivider label={`The Mythos · ${state.scenario.name}`} />
+
+      <div className="relative mx-auto mt-2" style={{ width: svgW, minHeight: svgH }}>
+        {/* SVG Brass Connection Lines */}
+        <svg width={svgW} height={svgH} className="pointer-events-none absolute inset-0" aria-hidden="true">
+          {edges.map(({ a, b, key }) => {
+            const p1 = centerOf(a);
+            const p2 = centerOf(b);
+            const highlighted =
+              (a.id === activeInv.locationId && moveTargetIds.has(b.id)) ||
+              (b.id === activeInv.locationId && moveTargetIds.has(a.id));
+            return (
+              <line
+                key={key}
+                x1={p1.x}
+                y1={p1.y}
+                x2={p2.x}
+                y2={p2.y}
+                stroke={highlighted ? "#e4be6a" : "rgba(201, 162, 75, 0.34)"}
+                strokeWidth={highlighted ? 3.5 : 2}
+                strokeDasharray={highlighted ? undefined : "6 5"}
+              />
+            );
+          })}
+        </svg>
+
+        {/* Location Cards */}
+        {state.locations.map((loc) => {
+          const isHere = activeInv.locationId === loc.id;
+          const isReachable = moveTargetIds.has(loc.id);
+          const sym = getLocationSymbol(state, loc);
+          const shroud = getLocationShroud(loc);
+          const invsHere = state.investigators.filter((i) => !i.eliminated && i.locationId === loc.id);
+          const unengagedHere = state.enemies.filter((e) => e.locationId === loc.id && !e.engagedWith);
+          const hasLockedDoor = loc.attachments.some((a) => a.card.canonicalCode === "01174");
+          const hasFog = loc.attachments.some((a) => a.card.canonicalCode === "01168");
+          const hasBarricade = loc.attachments.some((a) => a.card.canonicalCode === "01038");
+          const specialAction = getLocationSpecialActionLabel(state, loc, activeInv);
+          const artUrl = getCardImageUrl(loc.card, !loc.revealed && Boolean(loc.card.backimagesrc));
+
+          const left = padX + loc.gridCol * cellW + 10;
+          const top = padY + loc.gridRow * cellH + 10;
+
+          return (
+            <div
+              key={loc.id}
+              data-testid={`location-${loc.id}`}
+              style={{ left, top, width: cellW - 20, minHeight: cellH - 20 }}
+              className={`absolute flex flex-col justify-between overflow-hidden rounded-xl border p-2.5 shadow-xl shadow-black/70 transition ${
+                isHere
+                  ? "border-[#e4be6a] bg-[#14201a]/95 ring-2 ring-[#e4be6a]/45"
+                  : isReachable
+                  ? "border-emerald-400/65 bg-[#101c17]/95 hover:border-[#e4be6a]"
+                  : "border-[#c9a24b]/30 bg-[#0d1210]/92"
+              }`}
+            >
+              {/* Subtle Faded Location Art Wash */}
+              {artUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={artUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-black/45 to-black/80" />
+
+              <div className="relative z-10 flex h-full flex-col justify-between">
+                {/* Header */}
+                <div>
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <LocationSymbolBadge symbol={sym} />
+                      <button
+                        onClick={() => onInspect(loc.card)}
+                        className="truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
+                      >
+                        {loc.revealed ? loc.card.name : state.scenario.id === "tentacles" ? "Arkham Woods" : loc.card.name}
+                      </button>
+                    </div>
+                    {!loc.revealed && (
+                      <span className="shrink-0 rounded-sm border border-white/15 bg-black/65 px-1.5 py-0.5 font-display text-[8px] uppercase tracking-wider text-[#cfc0a2]">
+                        Unrev
+                      </span>
+                    )}
+                  </div>
+                  {loc.revealed && loc.card.subname && (
+                    <div className="truncate font-story text-[11px] italic text-[#cbb995]">
+                      {loc.card.subname}
+                    </div>
+                  )}
+
+                  {/* Shroud / Clues / Victory Row */}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="rounded-full border border-[#c9a24b]/45 bg-black/75 px-2 py-0.5 font-mono text-[10px] font-bold text-[#e9dfc9]"
+                      title="Shroud"
+                    >
+                      S {shroud}{hasFog ? " (+2)" : ""}
+                    </span>
+                    <ClueChit value={loc.clues} size="sm" />
+                    {loc.revealed && loc.card.victory ? (
+                      <span className="rounded-sm border border-[#e4be6a]/55 bg-[#4f3911]/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ffefc8]">
+                        V{loc.card.victory}
+                      </span>
+                    ) : null}
+                    {hasLockedDoor && (
+                      <span title="Locked Door">
+                        <Lock className="h-3.5 w-3.5 text-rose-400" />
+                      </span>
+                    )}
+                    {hasBarricade && (
+                      <span className="rounded-sm border border-sky-400/50 bg-sky-950/80 px-1 font-display text-[8px] uppercase text-sky-200">
+                        Barricade
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Investigator Meeples & Unengaged Enemies */}
+                <div className="my-1 space-y-1">
+                  {invsHere.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {invsHere.map((i) => (
+                        <span
+                          key={i.id}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider shadow ${
+                            i.id === state.activeInvestigatorId
+                              ? "bg-gradient-to-b from-[#e4be6a] to-[#b28430] text-[#140e07]"
+                              : "border border-[#c9a24b]/45 bg-black/70 text-[#ede4d1]"
+                          }`}
+                        >
+                          ● {i.name.split(" ")[0]}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {unengagedHere.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {unengagedHere.map((e) => (
+                        <button
+                          key={e.uid}
+                          onClick={() => onInspect(e.card)}
+                          className="inline-flex items-center gap-1 rounded-sm border border-rose-400/60 bg-[#5c121b]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-100 hover:bg-[#7c1520]"
+                        >
+                          <SkullTokenSvg className="h-2.5 w-2.5" />
+                          <span className="truncate max-w-[90px]">{e.card.name}</span>
+                          <span>({e.damage}/{getEnemyMaxHealth(state, e)})</span>
+                          {e.doom > 0 && <span className="text-rose-200">☠{e.doom}</span>}
+                          {e.exhausted && <span className="text-[#cbb995]">[Exh]</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap gap-1">
+                  {isReachable && (
+                    <button
+                      onClick={() => dispatch({ type: "ACTION_MOVE", investigatorId: activeInv.id, targetLocationId: loc.id })}
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-300/60 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-[#e6fff4] hover:brightness-110"
+                    >
+                      <Footprints className="h-2.5 w-2.5" /> Move
+                    </button>
+                  )}
+                  {isHere && canAct && loc.revealed && !hasLockedDoor && loc.clues > 0 && (
+                    <button
+                      onClick={() => dispatch({ type: "ACTION_INVESTIGATE", investigatorId: activeInv.id })}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+                    >
+                      <Search className="h-2.5 w-2.5" /> Investigate
+                    </button>
+                  )}
+                  {isHere && canAct && specialAction && (
+                    <button
+                      onClick={() => dispatch({ type: "ACTION_ACTIVATE_LOCATION", investigatorId: activeInv.id, locationId: loc.id })}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/50 bg-[#231b11] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
+                    >
+                      <Hand className="h-2.5 w-2.5" /> {specialAction}
+                    </button>
+                  )}
+                  {isHere && canAct && canResignAt(state, loc) && (
+                    <button
+                      onClick={() => dispatch({ type: "ACTION_RESIGN", investigatorId: activeInv.id })}
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-[#4a3210]/85 px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-amber-100 hover:bg-[#664516]"
+                    >
+                      <AlertTriangle className="h-2.5 w-2.5" /> Resign
+                    </button>
+                  )}
+                  {!isHere && !isReachable && (
+                    <button
+                      onClick={() => onInspect(loc.card)}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-display text-[9px] uppercase tracking-wider text-[#bcae92] hover:bg-white/10"
+                    >
+                      <Eye className="h-2.5 w-2.5" /> Inspect
+                    </button>
+                  )}
+                  {isHere && canAct && unengagedHere.map((e) => (
+                    <span key={`u_${e.uid}`} className="inline-flex gap-1">
+                      <button
+                        onClick={() => dispatch({ type: "ACTION_FIGHT", investigatorId: activeInv.id, enemyUid: e.uid })}
+                        className="rounded-md border border-rose-400/60 bg-gradient-to-b from-[#7f1d27] to-[#440c12] px-1.5 py-0.5 font-display text-[9px] font-bold uppercase text-rose-100 hover:brightness-110"
+                      >
+                        Fight {e.card.name.split(" ")[0]} ({getEnemyFight(state, e)})
+                      </button>
+                      {!(e.card.text || "").toLowerCase().includes("massive") && (
+                        <button
+                          onClick={() => dispatch({ type: "ACTION_ENGAGE", investigatorId: activeInv.id, enemyUid: e.uid })}
+                          className="rounded-md border border-[#d6ae55]/60 bg-gradient-to-b from-[#664b19] to-[#3a280b] px-1.5 py-0.5 font-display text-[9px] font-bold uppercase text-[#fff1cf]"
+                        >
+                          Engage
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function getLocationSpecialActionLabel(
+  state: GameState,
+  loc: LocationInstance,
+  inv: GameState["investigators"][number]
+): string | null {
+  if (!loc.revealed) return null;
+  if (loc.attachments.some((a) => a.card.canonicalCode === "01174")) return "Break Door";
+  if (loc.id === "01115" && !state.investigators.some((i) => i.assets.some((a) => a.card.canonicalCode === "01117"))) {
+    return "Parley Lita";
+  }
+  if (loc.id === "01124" && !inv.yourHouseUsedThisTurn) return "+Card/+Res";
+  if (loc.id === "01126" && !loc.usedThisGame) return "Draw 3";
+  if (loc.id === "01127" && !loc.usedThisGame) return "Find Ally";
+  if (loc.id === "01128" && !loc.usedThisGame) return "Heal 3 Dmg";
+  if (loc.id === "01129") return "Tome/Spell";
+  if (loc.id === "01130" && !loc.usedThisGame) return "+3 Res";
+  if (loc.id === "01131" && !loc.usedThisGame) return "Heal 3 Hor";
+  if (loc.id === "01134" && !state.scenario.northsideUsedThisGame && inv.resources >= 5) return "Buy 2 Clues";
+  if (loc.id === "01155" && !inv.quietGladeUsedThisTurn) return "Heal 1";
+  if (loc.id === "01156" && state.scenario.actDeck[state.scenario.actIndex]?.canonicalCode === "01148" && inv.clues >= 1) {
+    return "Disrupt Ritual";
+  }
+  return null;
+}
+
+function canResignAt(state: GameState, loc: LocationInstance): boolean {
+  if (state.scenario.id === "torch") return loc.id === "01115" && loc.revealed;
+  if (state.scenario.id === "arkham") return true;
+  if (state.scenario.id === "tentacles") return loc.id === "01149";
+  return false;
+}
