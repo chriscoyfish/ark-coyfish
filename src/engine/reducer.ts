@@ -147,9 +147,37 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
     }
 
     case "SUBMIT_MULLIGAN": {
-      if (state.pendingPrompt?.type !== "mulligan") return state;
+      if (state.pendingPrompt?.type !== "mulligan" || state.pendingPrompt.step === "review") return state;
       const inv = getInvestigator(state, action.investigatorId);
-      finalizeMulliganForInvestigator(state, inv, action.discardUids);
+      const result = finalizeMulliganForInvestigator(state, inv, action.discardUids);
+      if (action.discardUids.length > 0) {
+        state.pendingPrompt = {
+          type: "mulligan",
+          investigatorId: inv.id,
+          step: "review",
+          drawnUids: result.drawnUids,
+          discardedNames: result.discardedNames,
+          skippedWeaknesses: result.skippedWeaknesses,
+          pastMidnightDiscarded: result.pastMidnightDiscarded,
+        };
+        return state;
+      }
+      state.pendingPrompt = null;
+      const idx = state.investigators.findIndex((i) => i.id === inv.id);
+      if (idx + 1 < state.investigators.length) {
+        state.pendingPrompt = {
+          type: "mulligan",
+          investigatorId: state.investigators[idx + 1].id,
+        };
+      } else {
+        beginMythosPhase(state);
+      }
+      return state;
+    }
+
+    case "CONFIRM_MULLIGAN_REVIEW": {
+      if (state.pendingPrompt?.type !== "mulligan" || state.pendingPrompt.step !== "review") return state;
+      const inv = getInvestigator(state, action.investigatorId);
       state.pendingPrompt = null;
       const idx = state.investigators.findIndex((i) => i.id === inv.id);
       if (idx + 1 < state.investigators.length) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Flame, Shield, Sparkles, Trophy } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, RotateCcw, Shield, Sparkles, Trophy } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/engine/types";
 import { getCoreUpgradeOptions } from "@/data/notzData";
 import {
@@ -17,6 +17,7 @@ import {
   ChaosTokenBadge,
   HealthChit,
   SanityChit,
+  SkillIcon,
   SkullTokenSvg,
   formatArkhamText,
   toRoman,
@@ -33,20 +34,80 @@ export function PromptOverlay({
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
 }) {
+  const [peekingBoard, setPeekingBoard] = useState(false);
   const prompt = state.pendingPrompt;
   if (!prompt) return null;
 
+  const isTurnOrder = prompt.type === "choose_investigator_order";
+  const isPeeking = peekingBoard && isTurnOrder;
+
+  if (isPeeking) {
+    const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
+    return (
+      <div
+        className="arkham-panel fixed left-1/2 top-3 z-40 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 shadow-2xl"
+        data-testid="choose-turn-peek-bar"
+      >
+        <div className="text-left">
+          <div className="font-display text-[9px] font-bold uppercase tracking-[0.2em] text-[#d9b66b]">
+            Investigation Phase · Round {toRoman(state.round)}
+          </div>
+          <div className="font-arkham text-sm text-[#faf0d7]">Choose Next Investigator</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {unacted.map((inv) => (
+            <button
+              key={inv.id}
+              data-testid={`pick-turn-${inv.id}`}
+              onClick={() => {
+                setPeekingBoard(false);
+                dispatch({ type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: inv.id });
+              }}
+              className="rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+            >
+              {inv.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            data-testid="toggle-peek-board-btn"
+            onClick={() => setPeekingBoard(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1a150f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
+          >
+            <EyeOff className="h-3.5 w-3.5" /> Show Selection Modal
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const maxWidthCls = prompt.type === "mulligan" ? "max-w-6xl" : "max-w-2xl";
+  const backdropCls = isTurnOrder ? "bg-black/45" : "bg-black/80 backdrop-blur-sm";
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm">
-      <div className="my-auto w-full max-w-2xl">
+    <div className={`fixed inset-0 z-40 flex items-center justify-center overflow-y-auto p-3 ${backdropCls}`}>
+      <div className={`my-auto w-full ${maxWidthCls}`}>
         {prompt.type === "story" && (
           <StoryModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
         )}
         {prompt.type === "mulligan" && (
-          <MulliganModal state={state} investigatorId={prompt.investigatorId} dispatch={dispatch} onInspect={onInspect} />
+          <MulliganModal
+            key={`${prompt.investigatorId}-${prompt.step ?? "select"}`}
+            state={state}
+            prompt={prompt}
+            dispatch={dispatch}
+            onInspect={onInspect}
+          />
         )}
         {prompt.type === "choose_investigator_order" && (
-          <ChooseTurnOrderModal state={state} dispatch={dispatch} />
+          <ChooseTurnOrderModal
+            state={state}
+            dispatch={(action) => {
+              setPeekingBoard(false);
+              dispatch(action);
+            }}
+            onPeekBoard={() => setPeekingBoard(true)}
+          />
         )}
         {prompt.type === "skill_test" && (
           <SkillTestModal state={state} test={prompt.test} dispatch={dispatch} />
@@ -140,23 +201,132 @@ function StoryModal({
 
 function MulliganModal({
   state,
-  investigatorId,
+  prompt,
   dispatch,
   onInspect,
 }: {
   state: GameState;
-  investigatorId: string;
+  prompt: Extract<PendingPrompt, { type: "mulligan" }>;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
 }) {
+  const { investigatorId } = prompt;
   const inv = getInvestigator(state, investigatorId);
   const [selected, setSelected] = useState<string[]>([]);
+  const isReview = prompt.step === "review";
 
   const toggle = (uid: string) =>
     setSelected((prev) => (prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]));
 
+  const invIndex = state.investigators.findIndex((i) => i.id === inv.id);
+  const nextInv = invIndex + 1 < state.investigators.length ? state.investigators[invIndex + 1] : null;
+
+  if (isReview) {
+    const drawnSet = new Set(prompt.drawnUids ?? []);
+    return (
+      <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 shadow-2xl" data-testid="mulligan-review-modal">
+        <ArtDecoCorner position="tl" />
+        <ArtDecoCorner position="tr" />
+        <ArtDecoCorner position="bl" />
+        <ArtDecoCorner position="br" />
+
+        <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+          Opening Hand · New Cards Drawn
+        </div>
+        <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{inv.name}&apos;s Opening Hand</h2>
+        <p className="mt-1 text-sm italic text-[#bcae92]">
+          Review your newly drawn cards below before continuing.
+        </p>
+
+        {(prompt.discardedNames?.length ?? 0) > 0 && (
+          <div className="mt-2.5 rounded-lg border border-[#c9a24b]/35 bg-black/45 px-3 py-1.5 text-xs text-[#dfd4bc]">
+            <span className="font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">Replaced:</span>{" "}
+            {prompt.discardedNames!.join(", ")}
+          </div>
+        )}
+        {(prompt.skippedWeaknesses?.length ?? 0) > 0 && (
+          <div className="mt-2 rounded-lg border border-purple-400/45 bg-[#2a153a]/70 px-3 py-1.5 text-xs text-purple-100">
+            Weakness(es) skipped during draw and shuffled back into deck: {prompt.skippedWeaknesses!.join(", ")}
+          </div>
+        )}
+        {(prompt.pastMidnightDiscarded?.length ?? 0) > 0 && (
+          <div className="mt-2 rounded-lg border border-rose-400/50 bg-[#3a0f16]/85 px-3 py-1.5 text-xs text-rose-100">
+            Past Midnight randomly discarded: {prompt.pastMidnightDiscarded!.join(", ")}
+          </div>
+        )}
+
+        <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {inv.hand.map((c) => {
+            const isNew = drawnSet.has(c.uid);
+            return (
+              <div
+                key={c.uid}
+                className={`flex flex-col gap-2 rounded-xl border p-2.5 transition ${
+                  isNew
+                    ? "border-emerald-300/85 bg-[#0e2920]/75 ring-2 ring-emerald-400/45"
+                    : "border-[#c9a24b]/30 bg-black/45"
+                }`}
+              >
+                <div className="flex h-4 items-center justify-center">
+                  {isNew ? (
+                    <span className="rounded-sm border border-emerald-200/80 bg-emerald-700/95 px-2 py-0.5 font-display text-[8px] font-bold uppercase tracking-[0.18em] text-white shadow">
+                      ★ New Draw
+                    </span>
+                  ) : (
+                    <span className="font-display text-[8px] uppercase tracking-[0.18em] text-[#8f816a]">
+                      Kept
+                    </span>
+                  )}
+                </div>
+                <CardThumbnail
+                  card={c.card}
+                  onClick={() => onInspect(c.card)}
+                  className="w-full"
+                />
+                <div className="truncate text-center font-arkham text-sm text-[#f6e7c4]">{c.card.name}</div>
+                <div
+                  className={`rounded-md py-1 text-center font-display text-[10px] font-bold uppercase tracking-wider ${
+                    isNew
+                      ? "border border-emerald-300/60 bg-[#175c43] text-emerald-50"
+                      : "border border-white/15 bg-black/50 text-[#cfc0a2]"
+                  }`}
+                >
+                  {isNew ? "★ New Draw" : "Kept"}
+                </div>
+                <button
+                  type="button"
+                  data-testid={`mulligan-inspect-${c.uid}`}
+                  onClick={() => onInspect(c.card)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#c9a24b]/60 bg-[#1c160f] py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+                >
+                  <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> Inspect Card
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#c9a24b]/25 pt-4">
+          <div className="text-xs italic text-[#bcae92]">
+            Showing {inv.hand.length} card{inv.hand.length === 1 ? "" : "s"} in opening hand ({drawnSet.size} newly drawn).
+          </div>
+          <button
+            type="button"
+            data-testid="mulligan-continue-btn"
+            onClick={() => dispatch({ type: "CONFIRM_MULLIGAN_REVIEW", investigatorId })}
+            className="font-display rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] shadow hover:brightness-110"
+          >
+            {nextInv ? `Continue to ${nextInv.name}'s Mulligan →` : "Continue & Start Scenario →"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const keptCount = inv.hand.length - selected.length;
+
   return (
-    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6" data-testid="mulligan-modal">
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 shadow-2xl" data-testid="mulligan-modal">
       <ArtDecoCorner position="tl" />
       <ArtDecoCorner position="tr" />
       <ArtDecoCorner position="bl" />
@@ -167,69 +337,122 @@ function MulliganModal({
       </div>
       <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{inv.name}</h2>
       <p className="mt-1 text-sm italic text-[#bcae92]">
-        Select any cards to discard and replace (weaknesses drawn were set aside and will shuffle back in).
+        Click any card or its status button to toggle between <b className="not-italic text-emerald-300">Keep</b> and{" "}
+        <b className="not-italic text-rose-300">Mulligan</b>. Replaced cards are reshuffled after drawing new ones.
       </p>
       {inv.setAsideWeaknesses.length > 0 && (
         <div className="mt-2 rounded-lg border border-purple-400/45 bg-[#2a153a]/70 px-3 py-1.5 text-xs text-purple-100">
           Set-aside weakness(es) skipped during draw: {inv.setAsideWeaknesses.map((w) => w.card.name).join(", ")}
         </div>
       )}
-      <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+
+      <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {inv.hand.map((c) => {
           const isDisc = selected.includes(c.uid);
           return (
-            <button
+            <div
               key={c.uid}
-              onClick={() => toggle(c.uid)}
-              className={`group flex flex-col gap-1.5 rounded-lg border p-1.5 transition ${
+              className={`flex flex-col gap-2 rounded-xl border p-2.5 transition ${
                 isDisc
-                  ? "border-rose-400 bg-[#3d1118]/75 opacity-80"
-                  : "border-[#c9a24b]/35 bg-black/45 hover:border-[#e6c26e]"
+                  ? "border-rose-400 bg-[#3d1118]/75 ring-2 ring-rose-500/45"
+                  : "border-emerald-400/35 bg-black/45 hover:border-[#e6c26e]"
               }`}
             >
-              <CardThumbnail card={c.card} className="w-full" />
-              <span className="truncate font-display text-[9px] font-bold uppercase text-[#ede4d1]">
-                {c.card.name}
-              </span>
-              <span
-                className={`rounded-sm py-0.5 font-display text-[8px] font-bold uppercase tracking-wider ${
-                  isDisc ? "bg-[#7f1d27] text-rose-100" : "bg-[#175c43] text-emerald-100"
+              <button
+                type="button"
+                onClick={() => toggle(c.uid)}
+                className="group relative block w-full overflow-hidden rounded-[9px] text-left focus:outline-none focus:ring-2 focus:ring-[#e0ba66]"
+                title={isDisc ? "Click to keep this card" : "Click to mark for Mulligan"}
+              >
+                <CardThumbnail card={c.card} dimmed={isDisc} className="w-full" />
+                {isDisc && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-rose-950/45">
+                    <span className="rounded border-2 border-rose-300/90 bg-[#7f1d27]/95 px-3 py-1 font-display text-xs font-bold uppercase tracking-[0.2em] text-rose-50 shadow-xl">
+                      Mulligan
+                    </span>
+                  </div>
+                )}
+              </button>
+
+              <div className="truncate text-center font-arkham text-sm text-[#f6e7c4]">{c.card.name}</div>
+
+              <button
+                type="button"
+                data-testid={`mulligan-toggle-${c.uid}`}
+                onClick={() => toggle(c.uid)}
+                title={isDisc ? "Will be replaced — click to Keep" : "Click to mark for Mulligan"}
+                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+                  isDisc
+                    ? "border-rose-300/80 bg-gradient-to-b from-[#9b2230] to-[#5e1018] text-rose-50 hover:brightness-110"
+                    : "border-emerald-400/60 bg-gradient-to-b from-[#1e6a4f] to-[#0f3c2c] text-emerald-50 hover:brightness-110"
                 }`}
               >
-                {isDisc ? "Replace" : "Keep"}
-              </span>
-              <span
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onInspect(c.card);
-                }}
-                className="font-mono text-[9px] text-[#d9b66b] hover:underline"
+                {isDisc ? (
+                  <>
+                    <RotateCcw className="h-3.5 w-3.5" /> Mulligan
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5" /> Keep
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid={`mulligan-inspect-${c.uid}`}
+                onClick={() => onInspect(c.card)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#c9a24b]/60 bg-[#1c160f] py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
               >
-                Inspect
-              </span>
-            </button>
+                <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> Inspect Card
+              </button>
+            </div>
           );
         })}
       </div>
-      <div className="mt-5 flex justify-end gap-2">
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#c9a24b]/25 pt-4">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="text-[#dfd4bc]">
+            {selected.length === 0
+              ? `Keeping all ${inv.hand.length} cards — click any card to mark it for mulligan.`
+              : `Replacing ${selected.length} of ${inv.hand.length} cards (keeping ${keptCount}).`}
+          </span>
+          <div className="flex gap-2">
+            {selected.length < inv.hand.length && (
+              <button
+                type="button"
+                onClick={() => setSelected(inv.hand.map((c) => c.uid))}
+                className="font-mono text-[11px] text-[#d9b66b] underline-offset-2 hover:underline"
+              >
+                Select All 5
+              </button>
+            )}
+            {selected.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelected([])}
+                className="font-mono text-[11px] text-[#bcae92] underline-offset-2 hover:underline"
+              >
+                Clear Marks
+              </button>
+            )}
+          </div>
+        </div>
+
         <button
+          type="button"
           onClick={() => {
+            const discards = selected;
             setSelected([]);
-            dispatch({ type: "SUBMIT_MULLIGAN", investigatorId, discardUids: [] });
-          }}
-          className="rounded-lg border border-[#c9a24b]/40 bg-[#181410] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#e6c882] hover:border-[#e6c26e]"
-        >
-          Keep All 5
-        </button>
-        <button
-          onClick={() => {
-            dispatch({ type: "SUBMIT_MULLIGAN", investigatorId, discardUids: selected });
-            setSelected([]);
+            dispatch({ type: "SUBMIT_MULLIGAN", investigatorId, discardUids: discards });
           }}
           data-testid="mulligan-submit-btn"
-          className="font-display rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-5 py-2 text-xs font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+          className="font-display rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-[#140e07] shadow hover:brightness-110"
         >
-          {selected.length > 0 ? `Mulligan ${selected.length} Card(s)` : "Confirm Opening Hand"}
+          {selected.length > 0
+            ? `Mulligan ${selected.length} Card${selected.length === 1 ? "" : "s"} & Draw ${selected.length}`
+            : `Keep All ${inv.hand.length} Cards`}
         </button>
       </div>
     </div>
@@ -239,13 +462,15 @@ function MulliganModal({
 function ChooseTurnOrderModal({
   state,
   dispatch,
+  onPeekBoard,
 }: {
   state: GameState;
   dispatch: (action: GameAction) => void;
+  onPeekBoard: () => void;
 }) {
   const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
   return (
-    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 text-center" data-testid="choose-turn-modal">
+    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 text-center shadow-2xl" data-testid="choose-turn-modal">
       <ArtDecoCorner position="tl" />
       <ArtDecoCorner position="tr" />
       <ArtDecoCorner position="bl" />
@@ -255,6 +480,18 @@ function ChooseTurnOrderModal({
         Investigation Phase · Round {toRoman(state.round)}
       </div>
       <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Choose Next Investigator</h2>
+
+      <div className="mt-3 flex justify-center">
+        <button
+          type="button"
+          data-testid="toggle-peek-board-btn"
+          onClick={onPeekBoard}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/60 bg-[#1c160f] px-4 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+        >
+          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board Behind Modal
+        </button>
+      </div>
+
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {unacted.map((inv) => (
           <button
@@ -328,7 +565,10 @@ function SkillTestModal({
           <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
         </div>
         <div className="rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">
-          <div className="font-display text-[9px] uppercase tracking-widest text-[#bcae92]">{test.skill} vs Diff</div>
+          <div className="flex items-center justify-center gap-1.5 font-display text-[9px] uppercase tracking-widest text-[#bcae92]">
+            <SkillIcon skill={test.skill} className="h-4 w-4 text-[#e4be6a]" />
+            <span>{test.skill} vs Diff</span>
+          </div>
           <div className="font-mono text-2xl font-bold text-[#faf0d7]">
             <span
               className={

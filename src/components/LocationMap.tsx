@@ -38,7 +38,7 @@ export function LocationMap({
   const rows = Math.max(1, maxRow + 1);
 
   const cellW = cols >= 4 ? 178 : 226;
-  const cellH = rows >= 3 ? 174 : 182;
+  const cellH = rows >= 3 ? 216 : 228;
   const padX = 10;
   const padY = 12;
   const svgW = cols * cellW + padX * 2;
@@ -113,116 +113,132 @@ export function LocationMap({
               key={loc.id}
               data-testid={`location-${loc.id}`}
               style={{ left, top, width: cellW - 20, minHeight: cellH - 20 }}
-              className={`absolute flex flex-col justify-between overflow-hidden rounded-xl border p-2.5 shadow-xl shadow-black/70 transition ${
+              className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-[#0d1210] shadow-xl shadow-black/75 transition ${
                 isHere
-                  ? "border-[#e4be6a] bg-[#14201a]/95 ring-2 ring-[#e4be6a]/45"
+                  ? "border-[#e4be6a] ring-2 ring-[#e4be6a]/50"
                   : isReachable
-                  ? "border-emerald-400/65 bg-[#101c17]/95 hover:border-[#e4be6a]"
-                  : "border-[#c9a24b]/30 bg-[#0d1210]/92"
+                  ? "border-emerald-400/70 hover:border-[#e4be6a]"
+                  : "border-[#c9a24b]/35"
               }`}
             >
-              {/* Subtle Faded Location Art Wash */}
-              {artUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={artUrl}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
-                />
-              )}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-black/45 to-black/80" />
+              {/* Prominent Full-Bleed Artwork Window */}
+              <button
+                type="button"
+                onClick={() => onInspect(loc.card)}
+                title={`Inspect ${loc.card.name}`}
+                className="relative block h-[92px] w-full shrink-0 overflow-hidden bg-[#161b18] text-left focus:outline-none sm:h-[98px]"
+              >
+                {artUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={artUrl}
+                    alt={loc.card.name}
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    className="h-full w-full scale-[1.12] object-cover object-[center_26%] transition-transform duration-300 group-hover:scale-[1.18]"
+                  />
+                ) : (
+                  <div className="h-full w-full bg-gradient-to-br from-[#1d2b24] to-[#0c110e]" />
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0d1210] via-transparent to-black/45" />
 
-              <div className="relative z-10 flex h-full flex-col justify-between">
-                {/* Header */}
+                {/* Top-left Location Symbol */}
+                <div className="absolute left-1.5 top-1.5 z-10">
+                  <LocationSymbolBadge symbol={sym} />
+                </div>
+
+                {/* Top-right Status Badges */}
+                <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
+                  {loc.revealed && loc.card.victory ? (
+                    <span className="rounded-sm border border-[#e4be6a]/70 bg-[#4f3911]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ffefc8] shadow">
+                      V{loc.card.victory}
+                    </span>
+                  ) : null}
+                  {hasLockedDoor && (
+                    <span title="Locked Door" className="rounded-sm bg-black/75 p-0.5">
+                      <Lock className="h-3.5 w-3.5 text-rose-400" />
+                    </span>
+                  )}
+                  {hasBarricade && (
+                    <span className="rounded-sm border border-sky-400/60 bg-sky-950/90 px-1 font-display text-[8px] uppercase text-sky-200">
+                      Barricade
+                    </span>
+                  )}
+                  {!loc.revealed && (
+                    <span className="rounded-sm border border-white/25 bg-black/80 px-1.5 py-0.5 font-display text-[8px] uppercase tracking-wider text-[#efe2c4]">
+                      Unrev
+                    </span>
+                  )}
+                </div>
+
+                {/* Bottom Shroud & Clue Badges over edge vignette */}
+                <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center justify-between gap-1">
+                  <span
+                    className="rounded-full border border-[#c9a24b]/60 bg-black/85 px-2 py-0.5 font-mono text-[10px] font-bold text-[#f4ead2] shadow"
+                    title="Shroud"
+                  >
+                    S {shroud}{hasFog ? " (+2)" : ""}
+                  </span>
+                  <ClueChit value={loc.clues} size="sm" />
+                </div>
+              </button>
+
+              {/* Clean Dark Info & Actions Strip */}
+              <div className="flex flex-1 flex-col justify-between gap-1.5 bg-[#0d1210] px-2.5 py-2">
                 <div>
-                  <div className="flex items-start justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <LocationSymbolBadge symbol={sym} />
-                      <button
-                        onClick={() => onInspect(loc.card)}
-                        className="truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
-                      >
-                        {loc.revealed ? loc.card.name : state.scenario.id === "tentacles" ? "Arkham Woods" : loc.card.name}
-                      </button>
-                    </div>
-                    {!loc.revealed && (
-                      <span className="shrink-0 rounded-sm border border-white/15 bg-black/65 px-1.5 py-0.5 font-display text-[8px] uppercase tracking-wider text-[#cfc0a2]">
-                        Unrev
-                      </span>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onInspect(loc.card)}
+                    className="block max-w-full truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
+                  >
+                    {loc.revealed ? loc.card.name : state.scenario.id === "tentacles" ? "Arkham Woods" : loc.card.name}
+                  </button>
                   {loc.revealed && loc.card.subname && (
-                    <div className="truncate font-story text-[11px] italic text-[#cbb995]">
+                    <div className="truncate font-story text-[10px] italic text-[#cbb995]">
                       {loc.card.subname}
                     </div>
                   )}
-
-                  {/* Shroud / Clues / Victory Row */}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="rounded-full border border-[#c9a24b]/45 bg-black/75 px-2 py-0.5 font-mono text-[10px] font-bold text-[#e9dfc9]"
-                      title="Shroud"
-                    >
-                      S {shroud}{hasFog ? " (+2)" : ""}
-                    </span>
-                    <ClueChit value={loc.clues} size="sm" />
-                    {loc.revealed && loc.card.victory ? (
-                      <span className="rounded-sm border border-[#e4be6a]/55 bg-[#4f3911]/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ffefc8]">
-                        V{loc.card.victory}
-                      </span>
-                    ) : null}
-                    {hasLockedDoor && (
-                      <span title="Locked Door">
-                        <Lock className="h-3.5 w-3.5 text-rose-400" />
-                      </span>
-                    )}
-                    {hasBarricade && (
-                      <span className="rounded-sm border border-sky-400/50 bg-sky-950/80 px-1 font-display text-[8px] uppercase text-sky-200">
-                        Barricade
-                      </span>
-                    )}
-                  </div>
                 </div>
 
                 {/* Investigator Meeples & Unengaged Enemies */}
-                <div className="my-1 space-y-1">
-                  {invsHere.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {invsHere.map((i) => (
-                        <span
-                          key={i.id}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider shadow ${
-                            i.id === state.activeInvestigatorId
-                              ? "bg-gradient-to-b from-[#e4be6a] to-[#b28430] text-[#140e07]"
-                              : "border border-[#c9a24b]/45 bg-black/70 text-[#ede4d1]"
-                          }`}
-                        >
-                          ● {i.name.split(" ")[0]}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                {(invsHere.length > 0 || unengagedHere.length > 0) && (
+                  <div className="space-y-1">
+                    {invsHere.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {invsHere.map((i) => (
+                          <span
+                            key={i.id}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider shadow ${
+                              i.id === state.activeInvestigatorId
+                                ? "bg-gradient-to-b from-[#e4be6a] to-[#b28430] text-[#140e07]"
+                                : "border border-[#c9a24b]/45 bg-black/70 text-[#ede4d1]"
+                            }`}
+                          >
+                            ● {i.name.split(" ")[0]}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
-                  {unengagedHere.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {unengagedHere.map((e) => (
-                        <button
-                          key={e.uid}
-                          onClick={() => onInspect(e.card)}
-                          className="inline-flex items-center gap-1 rounded-sm border border-rose-400/60 bg-[#5c121b]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-100 hover:bg-[#7c1520]"
-                        >
-                          <SkullTokenSvg className="h-2.5 w-2.5" />
-                          <span className="truncate max-w-[90px]">{e.card.name}</span>
-                          <span>({e.damage}/{getEnemyMaxHealth(state, e)})</span>
-                          {e.doom > 0 && <span className="text-rose-200">☠{e.doom}</span>}
-                          {e.exhausted && <span className="text-[#cbb995]">[Exh]</span>}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                    {unengagedHere.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {unengagedHere.map((e) => (
+                          <button
+                            key={e.uid}
+                            onClick={() => onInspect(e.card)}
+                            className="inline-flex items-center gap-1 rounded-sm border border-rose-400/60 bg-[#5c121b]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-100 hover:bg-[#7c1520]"
+                          >
+                            <SkullTokenSvg className="h-2.5 w-2.5" />
+                            <span className="truncate max-w-[90px]">{e.card.name}</span>
+                            <span>({e.damage}/{getEnemyMaxHealth(state, e)})</span>
+                            {e.doom > 0 && <span className="text-rose-200">☠{e.doom}</span>}
+                            {e.exhausted && <span className="text-[#cbb995]">[Exh]</span>}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap gap-1">

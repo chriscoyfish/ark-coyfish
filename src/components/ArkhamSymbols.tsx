@@ -2,6 +2,43 @@
 
 import React from "react";
 import { ChaosToken, FactionCode, LocationSymbol, SkillType } from "@/engine/types";
+import { ARKHAM_ICON_PATHS } from "@/data/arkhamIconPaths";
+
+type ArkhamIconKey = keyof typeof ARKHAM_ICON_PATHS;
+
+function ArkhamGlyph({ name, className = "h-4 w-4" }: { name: ArkhamIconKey; className?: string }) {
+  const icon = ARKHAM_ICON_PATHS[name];
+  return (
+    <svg
+      viewBox={`0 0 ${icon.width} 1024`}
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      {icon.paths.map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+const TOKEN_ART: Record<ChaosToken, string> = {
+  "+1": "/tokens/plus1.svg",
+  "0": "/tokens/0.svg",
+  "-1": "/tokens/minus1.svg",
+  "-2": "/tokens/minus2.svg",
+  "-3": "/tokens/minus3.svg",
+  "-4": "/tokens/minus4.svg",
+  "-5": "/tokens/minus5.svg",
+  "-6": "/tokens/minus6.svg",
+  "-8": "/tokens/minus8.svg",
+  skull: "/tokens/skull.svg",
+  cultist: "/tokens/cultist.svg",
+  tablet: "/tokens/tablet.svg",
+  elder_thing: "/tokens/elder_thing.svg",
+  auto_fail: "/tokens/auto_fail.svg",
+  elder_sign: "/tokens/elder_sign.svg",
+};
 
 export const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"];
 
@@ -89,123 +126,43 @@ export const FACTION_COLORS: Record<string, string> = {
 };
 
 export function ElderSignSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M32 6L38.5 24.5L58 24.5L42.2 35.8L48.2 54.5L32 43L15.8 54.5L21.8 35.8L6 24.5L25.5 24.5L32 6Z"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinejoin="round"
-      />
-      <path d="M32 18V41M26 27H38M28 33H36" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="elder_sign" className={className} />;
 }
 
 export function AutoFailSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <circle cx="32" cy="24" r="10" stroke="currentColor" strokeWidth="3.2" />
-      <path
-        d="M22 28C14 34 11 45 16 54M26 33C22 42 23 50 28 56M38 33C42 42 41 50 36 56M42 28C50 34 53 45 48 54M32 34V57"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+  return <ArkhamGlyph name="auto_fail" className={className} />;
 }
 
 export function SkullTokenSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M16 30C16 19 23 12 32 12C41 12 48 19 48 30C48 37 44 41 42 44V50H22V44C20 41 16 37 16 30Z"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinejoin="round"
-      />
-      <circle cx="26" cy="30" r="3.5" fill="currentColor" />
-      <circle cx="38" cy="30" r="3.5" fill="currentColor" />
-      <path d="M30 39L32 36L34 39M27 50V45M32 50V45M37 50V45" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="skull" className={className} />;
 }
 
 export function CultistTokenSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M32 10L50 50H14L32 10Z"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinejoin="round"
-      />
-      <path d="M32 22C26 28 25 36 27 42H37C39 36 38 28 32 22Z" fill="currentColor" fillOpacity="0.35" stroke="currentColor" strokeWidth="2.5" />
-    </svg>
-  );
+  return <ArkhamGlyph name="cultist" className={className} />;
 }
 
 export function TabletTokenSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M17 16C17 12 23 10 32 10C41 10 47 12 47 16V52H17V16Z"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinejoin="round"
-      />
-      <path d="M24 24H40M24 32H38M24 40H35M32 18V44" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="tablet" className={className} />;
 }
 
 export function ElderThingTokenSvg({ className = "h-5 w-5" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M32 12L42 26L38 48H26L22 26L32 12Z"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinejoin="round"
-      />
-      <path d="M22 26L10 22M42 26L54 22M24 36L12 42M40 36L52 42M32 12V6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="elder_thing" className={className} />;
 }
 
 export function WillpowerGlyph({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M12 3C7.8 3 5 6 5 10C5 13 6.8 15 8 16.5V20H16V16.5C17.2 15 19 13 19 10C19 6 16.2 3 12 3Z" stroke="currentColor" strokeWidth="2" />
-      <circle cx="12" cy="9.5" r="2.2" fill="currentColor" />
-    </svg>
-  );
+  return <ArkhamGlyph name="willpower" className={className} />;
 }
 
 export function IntellectGlyph({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M4 6.5C7 5.2 10 5.5 12 7C14 5.5 17 5.2 20 6.5V18.5C17 17.2 14 17.5 12 19C10 17.5 7 17.2 4 18.5V6.5Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-      <path d="M12 7V19" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  );
+  return <ArkhamGlyph name="intellect" className={className} />;
 }
 
 export function CombatGlyph({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M7 10V6.5A1.5 1.5 0 0 1 10 6.5V9M10 9V5.5A1.5 1.5 0 0 1 13 5.5V9M13 9V6.5A1.5 1.5 0 0 1 16 6.5V10M16 10V8A1.5 1.5 0 0 1 19 8V14C19 17.5 16.5 20 12.5 20C8.8 20 6 17.5 6 14V11.5A1.5 1.5 0 0 1 7 10Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="combat" className={className} />;
 }
 
 export function AgilityGlyph({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path d="M4 17C8 17 11 14 14 10L18 6M14 6H18V10M6 12C9 12 11 10.5 12.5 8.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+  return <ArkhamGlyph name="agility" className={className} />;
 }
 
 export function SkillIcon({ skill, className = "w-4 h-4" }: { skill: SkillType | "wild"; className?: string }) {
@@ -213,11 +170,7 @@ export function SkillIcon({ skill, className = "w-4 h-4" }: { skill: SkillType |
   if (skill === "intellect") return <IntellectGlyph className={className} />;
   if (skill === "combat") return <CombatGlyph className={className} />;
   if (skill === "agility") return <AgilityGlyph className={className} />;
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-label="Wild">
-      <path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z" />
-    </svg>
-  );
+  return <ArkhamGlyph name="wild" className={className} />;
 }
 
 export function HealthChit({
@@ -238,9 +191,7 @@ export function HealthChit({
       className={`arkham-chit arkham-chit-health inline-flex items-center gap-1.5 font-mono font-bold ${pad}`}
       title="Damage / Health"
     >
-      <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 fill-current text-rose-300" aria-hidden="true">
-        <path d="M10 17.5L8.7 16.3C4.2 12.2 1.5 9.7 1.5 6.6C1.5 4.1 3.5 2.2 5.9 2.2C7.3 2.2 8.7 2.9 10 4C11.3 2.9 12.7 2.2 14.1 2.2C16.5 2.2 18.5 4.1 18.5 6.6C18.5 9.7 15.8 12.2 11.3 16.3L10 17.5Z" />
-      </svg>
+      <ArkhamGlyph name="health" className="h-3.5 w-3.5 text-rose-300" />
       <span>{max !== undefined ? `${value}/${max}` : value}</span>
     </span>
   );
@@ -264,9 +215,7 @@ export function SanityChit({
       className={`arkham-chit arkham-chit-sanity inline-flex items-center gap-1.5 font-mono font-bold ${pad}`}
       title="Horror / Sanity"
     >
-      <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 fill-current text-sky-300" aria-hidden="true">
-        <path d="M10 2.5C6.2 2.5 3.5 5 3.5 8.5C3.5 10.7 4.7 12.4 6 13.5V16.8C6 17.2 6.3 17.5 6.8 17.5H13.2C13.7 17.5 14 17.2 14 16.8V13.5C15.3 12.4 16.5 10.7 16.5 8.5C16.5 5 13.8 2.5 10 2.5ZM8 9.2A1.2 1.2 0 1 1 8 6.8A1.2 1.2 0 0 1 8 9.2ZM12 9.2A1.2 1.2 0 1 1 12 6.8A1.2 1.2 0 0 1 12 9.2Z" />
-      </svg>
+      <ArkhamGlyph name="sanity" className="h-3.5 w-3.5 text-sky-300" />
       <span>{max !== undefined ? `${value}/${max}` : value}</span>
     </span>
   );
@@ -398,30 +347,12 @@ export function ChaosTokenBadge({
 }) {
   const dims =
     size === "xs"
-      ? "h-6 w-6 text-[9px]"
+      ? "h-7 w-7"
       : size === "sm"
-      ? "h-8 w-8 text-[11px]"
-      : size === "lg"
-      ? "h-16 w-16 text-xl"
-      : "h-11 w-11 text-sm";
-
-  const iconDims =
-    size === "xs"
-      ? "h-3.5 w-3.5"
-      : size === "sm"
-      ? "h-4 w-4"
-      : size === "lg"
       ? "h-9 w-9"
-      : "h-5 w-5";
-
-  const ringStyle =
-    token === "auto_fail"
-      ? "border-rose-400 bg-gradient-to-b from-[#69141f] to-[#2c070c] text-rose-100 shadow-rose-950/80"
-      : token === "elder_sign"
-      ? "border-cyan-300 bg-gradient-to-b from-[#134e63] to-[#082530] text-cyan-100 shadow-cyan-950/80"
-      : token === "skull" || token === "cultist" || token === "tablet" || token === "elder_thing"
-      ? "border-amber-400/80 bg-gradient-to-b from-[#3b2c1a] to-[#1a130b] text-amber-100 shadow-black/80"
-      : "border-[#c9a86b]/70 bg-gradient-to-b from-[#2f281f] to-[#17130e] text-[#f3e5c8] shadow-black/70";
+      : size === "lg"
+      ? "h-20 w-20"
+      : "h-12 w-12";
 
   const label =
     token === "auto_fail"
@@ -430,29 +361,23 @@ export function ChaosTokenBadge({
       ? "Elder Sign"
       : token === "elder_thing"
       ? "Elder Thing"
+      : token === "skull"
+      ? "Skull"
+      : token === "cultist"
+      ? "Cultist"
+      : token === "tablet"
+      ? "Tablet"
       : token;
 
   return (
-    <span
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={TOKEN_ART[token]}
+      alt={label}
       title={label}
-      className={`inline-flex items-center justify-center rounded-full border-2 font-mono font-bold shadow-lg select-none ${dims} ${ringStyle} ${className}`}
-    >
-      {token === "auto_fail" ? (
-        <AutoFailSvg className={iconDims} />
-      ) : token === "elder_sign" ? (
-        <ElderSignSvg className={iconDims} />
-      ) : token === "skull" ? (
-        <SkullTokenSvg className={iconDims} />
-      ) : token === "cultist" ? (
-        <CultistTokenSvg className={iconDims} />
-      ) : token === "tablet" ? (
-        <TabletTokenSvg className={iconDims} />
-      ) : token === "elder_thing" ? (
-        <ElderThingTokenSvg className={iconDims} />
-      ) : (
-        token
-      )}
-    </span>
+      draggable={false}
+      className={`inline-block shrink-0 rounded-full drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)] select-none ${dims} ${className}`}
+    />
   );
 }
 

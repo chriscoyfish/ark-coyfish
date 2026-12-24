@@ -435,16 +435,16 @@ function DeckPreviewCard({ deck, slot }: { deck: LoadedDeck; slot: 1 | 2 }) {
           {/* Authentic Arkham Stat Strip */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span title="Willpower" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/30 bg-black/60 px-2 py-0.5 font-mono text-xs font-bold text-[#e9dfc9]">
-              <WillpowerGlyph className="h-3.5 w-3.5 text-purple-300" /> {inv.skill_willpower}
+              <WillpowerGlyph className="h-4 w-4 text-purple-300" /> {inv.skill_willpower}
             </span>
             <span title="Intellect" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/30 bg-black/60 px-2 py-0.5 font-mono text-xs font-bold text-[#e9dfc9]">
-              <IntellectGlyph className="h-3.5 w-3.5 text-amber-300" /> {inv.skill_intellect}
+              <IntellectGlyph className="h-4 w-4 text-amber-300" /> {inv.skill_intellect}
             </span>
             <span title="Combat" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/30 bg-black/60 px-2 py-0.5 font-mono text-xs font-bold text-[#e9dfc9]">
-              <CombatGlyph className="h-3.5 w-3.5 text-rose-300" /> {inv.skill_combat}
+              <CombatGlyph className="h-4 w-4 text-rose-300" /> {inv.skill_combat}
             </span>
             <span title="Agility" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/30 bg-black/60 px-2 py-0.5 font-mono text-xs font-bold text-[#e9dfc9]">
-              <AgilityGlyph className="h-3.5 w-3.5 text-emerald-300" /> {inv.skill_agility}
+              <AgilityGlyph className="h-4 w-4 text-emerald-300" /> {inv.skill_agility}
             </span>
             <HealthChit value={inv.health ?? 6} size="sm" />
             <SanityChit value={inv.sanity ?? 6} size="sm" />

@@ -172,16 +172,16 @@ export function InvestigatorPanel({
             {/* Authentic Modified Skill Glyphs */}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <span title="Willpower" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/25 bg-black/55 px-2 py-0.5 font-mono text-[11px] font-bold text-[#e9dfc9]">
-                <WillpowerGlyph className="h-3.5 w-3.5 text-purple-300" /> {getEffectiveSkill(state, inv, "willpower")}
+                <WillpowerGlyph className="h-4 w-4 text-purple-300" /> {getEffectiveSkill(state, inv, "willpower")}
               </span>
               <span title="Intellect" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/25 bg-black/55 px-2 py-0.5 font-mono text-[11px] font-bold text-[#e9dfc9]">
-                <IntellectGlyph className="h-3.5 w-3.5 text-amber-300" /> {getEffectiveSkill(state, inv, "intellect")}
+                <IntellectGlyph className="h-4 w-4 text-amber-300" /> {getEffectiveSkill(state, inv, "intellect")}
               </span>
               <span title="Combat" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/25 bg-black/55 px-2 py-0.5 font-mono text-[11px] font-bold text-[#e9dfc9]">
-                <CombatGlyph className="h-3.5 w-3.5 text-rose-300" /> {getEffectiveSkill(state, inv, "combat")}
+                <CombatGlyph className="h-4 w-4 text-rose-300" /> {getEffectiveSkill(state, inv, "combat")}
               </span>
               <span title="Agility" className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/25 bg-black/55 px-2 py-0.5 font-mono text-[11px] font-bold text-[#e9dfc9]">
-                <AgilityGlyph className="h-3.5 w-3.5 text-emerald-300" /> {getEffectiveSkill(state, inv, "agility")}
+                <AgilityGlyph className="h-4 w-4 text-emerald-300" /> {getEffectiveSkill(state, inv, "agility")}
               </span>
             </div>
           </div>

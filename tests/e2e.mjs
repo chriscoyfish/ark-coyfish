@@ -53,7 +53,7 @@ async function main() {
                   })
             )
           ),
-          new Promise((resolve) => setTimeout(resolve, 6000)),
+          new Promise((resolve) => setTimeout(resolve, 10000)),
         ]);
       });
     };
@@ -75,14 +75,30 @@ async function main() {
     await page.waitForSelector('[data-testid="story-modal"]');
     await page.click('[data-testid="story-dismiss-btn"]');
 
-    // Mulligan inv1 & inv2
+    // Mulligan inv1 (select 2 cards -> review new draws -> continue) & inv2 (keep all 5)
     await page.waitForSelector('[data-testid="mulligan-modal"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "01b-mulligan-select.png") });
+    const mulliganToggles = page.locator('[data-testid^="mulligan-toggle-"]');
+    await mulliganToggles.nth(0).click();
+    await mulliganToggles.nth(1).click();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(SHOT_DIR, "01b2-mulligan-marked.png") });
     await page.click('[data-testid="mulligan-submit-btn"]');
+    await page.waitForSelector('[data-testid="mulligan-review-modal"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "01c-mulligan-review.png") });
+    await page.click('[data-testid="mulligan-continue-btn"]');
     await page.waitForSelector('[data-testid="mulligan-modal"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
 
-    // Pick turn order -> Roland
+    // Choose turn order -> peek board behind modal -> pick Roland
     await page.waitForSelector('[data-testid="choose-turn-modal"]');
+    await page.click('[data-testid="toggle-peek-board-btn"]');
+    await page.waitForSelector('[data-testid="choose-turn-peek-bar"]');
+    await page.waitForSelector('[data-testid="location-01111"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "01d-choose-turn-peek.png"), fullPage: true });
     await page.click('[data-testid="pick-turn-inv1"]');
     await page.waitForSelector('[data-testid="location-01111"]');
     await waitForImages();
@@ -103,6 +119,7 @@ async function main() {
       await page.click('button:has-text("Accept Failure")');
     }
     await page.waitForSelector('[data-testid="skill-test-close-btn"]');
+    await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "03b-skill-test-result.png") });
     await page.click('[data-testid="skill-test-close-btn"]');
     console.log("[E2E] Completed Investigate skill test.");

@@ -419,6 +419,11 @@ export type PendingPrompt =
   | {
       type: "mulligan";
       investigatorId: string;
+      step?: "select" | "review";
+      drawnUids?: string[];
+      discardedNames?: string[];
+      skippedWeaknesses?: string[];
+      pastMidnightDiscarded?: string[];
     }
   | {
       type: "choose_investigator_order";
@@ -609,6 +614,7 @@ export interface GameState {
 export type GameAction =
   | { type: "DISMISS_STORY" }
   | { type: "SUBMIT_MULLIGAN"; investigatorId: string; discardUids: string[] }
+  | { type: "CONFIRM_MULLIGAN_REVIEW"; investigatorId: string }
   | { type: "CHOOSE_ACTIVE_INVESTIGATOR"; investigatorId: string }
   | { type: "PASS_PLAYER_WINDOW" }
   | { type: "PASS_TURN"; investigatorId: string }

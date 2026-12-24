@@ -603,11 +603,18 @@ export function drawOpeningHand(state: GameState, inv: InvestigatorState): void 
   inv.setAsideWeaknesses.push(...weaknesses);
 }
 
+export interface MulliganResult {
+  drawnUids: string[];
+  discardedNames: string[];
+  skippedWeaknesses: string[];
+  pastMidnightDiscarded: string[];
+}
+
 export function finalizeMulliganForInvestigator(
   state: GameState,
   inv: InvestigatorState,
   discardUids: string[]
-): void {
+): MulliganResult {
   const discarded: CardInstance[] = [];
   if (discardUids.length > 0) {
     const kept: CardInstance[] = [];
@@ -623,14 +630,18 @@ export function finalizeMulliganForInvestigator(
 
   // Draw replacement cards (ignoring weaknesses)
   const extraWeaknesses: CardInstance[] = [];
+  const drawnUids: string[] = [];
   while (inv.hand.length < 5 && inv.deck.length > 0) {
     const c = inv.deck.shift()!;
     if (c.card.subtype_code === "weakness" || c.card.subtype_code === "basicweakness") {
       extraWeaknesses.push(c);
     } else {
       inv.hand.push(c);
+      drawnUids.push(c.uid);
     }
   }
+
+  const skippedWeaknesses = [...inv.setAsideWeaknesses, ...extraWeaknesses].map((w) => w.card.name);
 
   // Shuffle back discarded cards + all set-aside weaknesses
   inv.deck = shuffle(state, [
@@ -642,14 +653,23 @@ export function finalizeMulliganForInvestigator(
   inv.setAsideWeaknesses = [];
 
   // Devourer Below: Past Midnight -> discard 2 random cards from starting hand
+  const pastMidnightDiscarded: string[] = [];
   if (state.scenario.id === "tentacles" && state.campaignLog.flags.pastMidnight) {
     for (let i = 0; i < 2 && inv.hand.length > 0; i++) {
       const idx = Math.floor((state.rngState % 1000) / 1000 * inv.hand.length);
       const [removed] = inv.hand.splice(Math.min(idx, inv.hand.length - 1), 1);
       inv.discard.push(removed);
+      pastMidnightDiscarded.push(removed.card.name);
       addLog(state, "mythos", `Past Midnight: ${inv.name} randomly discards ${removed.card.name}.`, inv.id);
     }
   }
+
+  return {
+    drawnUids,
+    discardedNames: discarded.map((c) => c.card.name),
+    skippedWeaknesses,
+    pastMidnightDiscarded,
+  };
 }
 
 export function buildResolutionPrompt(state: GameState, resolutionId: string): NonNullable<GameState["pendingPrompt"]> {

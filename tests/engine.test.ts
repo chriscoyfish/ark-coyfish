@@ -125,6 +125,41 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     expect(s1.scenario.agendaDoom).toBe(0);
   });
 
+  it("shows post-mulligan review step with newly drawn card UIDs before advancing", () => {
+    const s0 = gameReducer(makeStandardRolandWendy("torch", 321), { type: "DISMISS_STORY" });
+    expect(s0.pendingPrompt?.type).toBe("mulligan");
+    const inv1 = s0.investigators[0];
+    const discardUids = [inv1.hand[0].uid, inv1.hand[1].uid];
+    const keptUids = inv1.hand.slice(2).map((c) => c.uid);
+    const discardedNames = [inv1.hand[0].card.name, inv1.hand[1].card.name];
+
+    const sReview = gameReducer(s0, {
+      type: "SUBMIT_MULLIGAN",
+      investigatorId: "inv1",
+      discardUids,
+    });
+    expect(sReview.pendingPrompt?.type).toBe("mulligan");
+    if (sReview.pendingPrompt?.type === "mulligan") {
+      expect(sReview.pendingPrompt.investigatorId).toBe("inv1");
+      expect(sReview.pendingPrompt.step).toBe("review");
+      expect(sReview.pendingPrompt.discardedNames).toEqual(discardedNames);
+      expect(sReview.pendingPrompt.drawnUids?.length).toBe(2);
+      const handUids = sReview.investigators[0].hand.map((c) => c.uid);
+      for (const k of keptUids) expect(handUids).toContain(k);
+      for (const d of sReview.pendingPrompt.drawnUids!) expect(handUids).toContain(d);
+    }
+
+    const sNext = gameReducer(sReview, {
+      type: "CONFIRM_MULLIGAN_REVIEW",
+      investigatorId: "inv1",
+    });
+    expect(sNext.pendingPrompt?.type).toBe("mulligan");
+    if (sNext.pendingPrompt?.type === "mulligan") {
+      expect(sNext.pendingPrompt.investigatorId).toBe("inv2");
+      expect(sNext.pendingPrompt.step).toBeUndefined();
+    }
+  });
+
   it("verifies exact Midnight Masks location connections (Downtown NOT connected to Rivertown!)", () => {
     const s0 = makeStandardRolandWendy("arkham", 99);
     const downtown = s0.locations.find((l) => l.id === "01130" || l.id === "01131")!;

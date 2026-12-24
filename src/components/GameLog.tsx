@@ -37,7 +37,7 @@ export function GameLog({ state }: { state: GameState }) {
   const entries = state.log.filter((l) => filter === "all" || l.category === filter);
 
   return (
-    <div className="arkham-parchment flex h-80 flex-col rounded-xl p-4 xl:h-full xl:max-h-[610px]">
+    <div className="arkham-parchment flex h-80 flex-col rounded-xl p-4 xl:h-full xl:max-h-[680px]">
       <div className="mb-3 border-b-2 border-double border-[#78572b]/55 pb-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-arkham text-xl leading-none text-[#24180e]">
