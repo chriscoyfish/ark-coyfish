@@ -300,6 +300,155 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, "05-devourer-below-map.png"), fullPage: true });
     console.log(`[E2E] Verified Scenario III: The Devourer Below (${bagText}, ${woodsCount} Arkham Woods).`);
 
+    // 8. Verify Skill Test asset usage (Daisy + Flashlight) & Encounter card display (Rotting Remains)
+    const coreCards = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "src/data/coreCards.json"), "utf8")
+    );
+    const byCode = Object.fromEntries(coreCards.map((c) => [c.code, c]));
+    const daisyCard = byCode["01002"];
+    const flashlightCard = byCode["01087"];
+    const rottingCard = byCode["01163"];
+
+    const rawSave = await page.evaluate(() => localStorage.getItem("ark_coyfish_save_v1"));
+    if (!rawSave) throw new Error("Expected saved game in localStorage under ark_coyfish_save_v1");
+
+    // 8a. Daisy Walker with Flashlight (3 supplies) investigates -> select Flashlight during skill test
+    const flashlightSave = JSON.parse(rawSave);
+    flashlightSave.phase = "investigation";
+    flashlightSave.pendingPrompt = null;
+    flashlightSave.promptQueue = [];
+    flashlightSave.phaseEvents = [];
+    flashlightSave.activeInvestigatorId = "inv1";
+    flashlightSave.investigators[0].name = "Daisy Walker";
+    flashlightSave.investigators[0].card = daisyCard;
+    flashlightSave.investigators[0].actionsRemaining = 3;
+    flashlightSave.investigators[0].bonusTomeActions = 1;
+    flashlightSave.investigators[0].turnStarted = true;
+    flashlightSave.investigators[0].turnEnded = false;
+    flashlightSave.investigators[0].hasActedThisRound = false;
+    flashlightSave.investigators[0].assets = [
+      {
+        uid: "e2e_flashlight",
+        card: flashlightCard,
+        ownerId: "inv1",
+        controllerId: "inv1",
+        exhausted: false,
+        damage: 0,
+        horror: 0,
+        doom: 0,
+        clues: 0,
+        resources: 0,
+        uses: 3,
+        usesType: "supply",
+        attachedByUids: [],
+      },
+    ];
+    // Ensure location shroud is >= 2 so -2 shroud drop is clearly visible
+    const mainLoc = flashlightSave.locations.find(
+      (l) => l.id === flashlightSave.investigators[0].locationId
+    );
+    if (mainLoc) {
+      mainLoc.revealed = true;
+      mainLoc.card = { ...mainLoc.card, shroud: 3 };
+      mainLoc.clues = Math.max(mainLoc.clues || 0, 2);
+    }
+
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, flashlightSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.click('[data-testid="inv-panel-inv1"] button:has-text("Investigate")');
+    await page.waitForSelector('[data-testid="skill-test-assets"]');
+    await waitForImages();
+    const flModalText = await page.locator('[data-testid="skill-test-modal"]').innerText();
+    if (/modal/i.test(flModalText)) {
+      throw new Error(`Unexpected "modal" wording in skill test dialog: ${flModalText}`);
+    }
+    const flBox = await page.locator('[data-testid="skill-test-modal"]').boundingBox();
+    if (!flBox || flBox.height > 940) {
+      throw new Error(`Skill test dialog with Flashlight too tall for 960px viewport: ${JSON.stringify(flBox)}`);
+    }
+    if (!flModalText.includes("Flashlight") || !/vs\s*3/.test(flModalText)) {
+      throw new Error(`Expected Flashlight & shroud 3 before use, got: ${flModalText}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "06-skill-test-flashlight.png") });
+    await page.click('[data-testid="st-use-asset-01087"]');
+    await page.waitForSelector('[data-testid="skill-test-active-asset"]');
+    await waitForImages();
+    const flUsedText = await page.locator('[data-testid="skill-test-modal"]').innerText();
+    if (!/vs\s*1/.test(flUsedText) || !/flashlight/i.test(flUsedText)) {
+      throw new Error(`Expected shroud reduced to 1 and active Flashlight badge, got: ${flUsedText}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "06b-skill-test-flashlight-used.png") });
+    console.log("[E2E] Verified Daisy Walker selecting Flashlight during Investigate skill test (shroud 3 -> 1).");
+
+    // 8b. Rotting Remains (01163) encounter skill test displays card art + rules text
+    const encounterSave = JSON.parse(rawSave);
+    encounterSave.phase = "mythos";
+    encounterSave.phaseEvents = [];
+    encounterSave.promptQueue = [];
+    encounterSave.pendingPrompt = {
+      type: "skill_test",
+      test: {
+        id: "st_e2e_rr",
+        investigatorId: "inv1",
+        skill: "willpower",
+        difficulty: 3,
+        difficultyLabel: "Rotting Remains (Willpower 3)",
+        baseSkillValue: 3,
+        committedCards: [],
+        fastPumpBonus: 0,
+        revealedTokens: [],
+        ignoredTokens: [],
+        tokenModifier: 0,
+        autoFail: false,
+        autoSucceed: false,
+        modifiedSkillValue: 3,
+        succeeded: false,
+        margin: 0,
+        stage: "commit",
+        wendyUsed: false,
+        luckyUsed: false,
+        sureGambleUsed: false,
+        pendingTokenEffects: [],
+        extraTokenDraws: 0,
+        context: {
+          kind: "treachery",
+          sourceCardCode: "01163",
+          sourceCard: rottingCard,
+          sourceName: "Rotting Remains",
+          failPerPointKind: "horror",
+        },
+        continuation: { type: "none" },
+      },
+    };
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, encounterSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="skill-test-source-card"]');
+    await waitForImages();
+    const rrSrc = await page
+      .locator('[data-testid="skill-test-source-card"] img')
+      .getAttribute("src");
+    if (!rrSrc || !rrSrc.includes("01163.png")) {
+      throw new Error(`Expected encounter skill test source card to render 01163.png, got: ${rrSrc}`);
+    }
+    const rrText = await page.locator('[data-testid="skill-test-encounter-text"]').innerText();
+    if (!rrText.includes("horror")) {
+      throw new Error(`Expected Rotting Remains rules text in skill test dialog, got: ${rrText}`);
+    }
+    const rrBox = await page.locator('[data-testid="skill-test-modal"]').boundingBox();
+    if (!rrBox || rrBox.height > 940) {
+      throw new Error(`Encounter skill test dialog too tall for 960px viewport: ${JSON.stringify(rrBox)}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "07-skill-test-encounter-card.png") });
+    console.log("[E2E] Verified Rotting Remains (01163) artwork and rules text on skill test dialog.");
+
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);
     if (consoleErrors.length) console.log("Console errors:", consoleErrors);

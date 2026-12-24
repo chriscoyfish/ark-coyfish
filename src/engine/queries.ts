@@ -5,6 +5,7 @@ import {
   InvestigatorState,
   LocationInstance,
   LocationSymbol,
+  SkillTestState,
   SkillType,
 } from "./types";
 import { SCENARIO_LOCATIONS } from "@/data/notzData";
@@ -712,4 +713,228 @@ export function hasLegalFastOrReaction(state: GameState, invId: string): boolean
     if (code === "01063" && !a.exhausted) return true; // Arcane Initiate
   }
   return false;
+}
+
+export interface SkillTestAssetOption {
+  asset: CardInstance;
+  actionKind: "use_asset" | "fast_pump";
+  abilityIndex?: number;
+  label: string;
+  effectText: string;
+  costText: string;
+}
+
+export function getUsableAssetsForSkillTest(
+  state: GameState,
+  inv: InvestigatorState,
+  test: SkillTestState
+): SkillTestAssetOption[] {
+  if (test.stage !== "commit") return [];
+  const options: SkillTestAssetOption[] = [];
+  const ctx = test.context;
+  const noInvestigateToolYet = !ctx.cardUid && !ctx.usesFlashlight && !ctx.burglary && ctx.sourceCardCode !== "02028";
+  const noWeaponYet = !ctx.cardUid && !ctx.sourceCardCode;
+
+  for (const asset of inv.assets) {
+    const code = asset.card.canonicalCode || asset.card.code;
+
+    if (ctx.kind === "investigate") {
+      if (code === "01087" && asset.uses > 0 && !ctx.usesFlashlight) {
+        options.push({
+          asset,
+          actionKind: "use_asset",
+          label: asset.card.name,
+          effectText: "−2 Shroud",
+          costText: `1 supply (${asset.uses} left)`,
+        });
+      } else if (code === "02028" && asset.uses > 0 && noInvestigateToolYet) {
+        options.push({
+          asset,
+          actionKind: "use_asset",
+          label: asset.card.name,
+          effectText: "Use Willpower",
+          costText: `1 charge (${asset.uses} left)`,
+        });
+      } else if (code === "01045" && !asset.exhausted && noInvestigateToolYet) {
+        options.push({
+          asset,
+          actionKind: "use_asset",
+          label: asset.card.name,
+          effectText: "Gain 3 res instead of clues",
+          costText: "Exhaust",
+        });
+      }
+    }
+
+    if (ctx.kind === "fight" && noWeaponYet) {
+      switch (code) {
+        case "01006": {
+          if (asset.uses > 0) {
+            const loc = getLocation(state, inv.locationId);
+            const bonus = loc && loc.clues > 0 ? 3 : 1;
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: `+${bonus} Combat, 2 Dmg`,
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "01016": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: "+1 Combat, 2 Dmg",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "01020": {
+          const engaged = getEngagedEnemies(state, inv.id);
+          const onlyThis = engaged.length === 1 && engaged[0].uid === ctx.enemyUid;
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: asset.card.name,
+            effectText: onlyThis ? "+1 Combat, 2 Dmg" : "+1 Combat, 1 Dmg",
+            costText: "Free",
+          });
+          break;
+        }
+        case "01029": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: "+3 Combat, 1–5 margin Dmg",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "01044": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: asset.card.name,
+            effectText: "+1 Dmg if succeed by 2+",
+            costText: "Free",
+          });
+          break;
+        }
+        case "01047": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: "+2 Combat (+1 Dmg by 2+)",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "01060": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: "Use Willpower, 2 Dmg (symbol risk)",
+              costText: `1 charge (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "01074": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: asset.card.name,
+            effectText: "+2 Combat, 2 Dmg (skull risk)",
+            costText: "Free",
+          });
+          break;
+        }
+        case "01086": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            abilityIndex: 0,
+            label: asset.card.name,
+            effectText: "+1 Combat, 1 Dmg",
+            costText: "Free",
+          });
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            abilityIndex: 1,
+            label: `${asset.card.name} (Throw)`,
+            effectText: "+2 Combat, 2 Dmg",
+            costText: "Discard",
+          });
+          break;
+        }
+        default: {
+          const f = parseCardFeatures(asset.card);
+          if (f.hasGenericFight && (!f.uses || asset.uses > 0)) {
+            const sk = f.fightSkill || "combat";
+            const bonus = f.fightBonus ?? 0;
+            const dmg = 1 + (f.fightDamageBonus ?? 0);
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: `${bonus ? `+${bonus} ` : ""}${sk[0].toUpperCase()}${sk.slice(1)}, ${dmg} Dmg`,
+              costText: f.uses ? `1 ${asset.usesType || "use"} (${asset.uses} left)` : "Free",
+            });
+          }
+        }
+      }
+    }
+
+    // Fast skill-pump assets matching the current test skill
+    if (inv.resources >= 1) {
+      if (code === "02109" && (test.skill === "willpower" || test.skill === "intellect") && inv.hand.length >= 5) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: asset.card.name,
+          effectText: `+2 ${test.skill}`,
+          costText: "1 res",
+        });
+      } else if (code === "02111" && (test.skill === "intellect" || test.skill === "agility") && inv.resources >= 2) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: asset.card.name,
+          effectText: `+3 ${test.skill}`,
+          costText: "2 res",
+        });
+      } else if (
+        (code === "01017" && (test.skill === "willpower" || test.skill === "combat")) ||
+        (code === "01034" && (test.skill === "intellect" || test.skill === "agility")) ||
+        (code === "01049" && (test.skill === "combat" || test.skill === "agility")) ||
+        (code === "01062" && (test.skill === "willpower" || test.skill === "intellect")) ||
+        (code === "01077" && (test.skill === "willpower" || test.skill === "agility")) ||
+        parseCardFeatures(asset.card).fastSkillPumps.some((p) => p.skill === test.skill)
+      ) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: asset.card.name,
+          effectText: `+1 ${test.skill}`,
+          costText: "1 res",
+        });
+      }
+    }
+  }
+
+  return options;
 }

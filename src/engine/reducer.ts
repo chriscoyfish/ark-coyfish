@@ -498,7 +498,13 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
             alternateSkills: ["combat", "agility"],
             difficulty: 4,
             difficultyLabel: "Locked Door (4)",
-            context: { kind: "locked_door", locationId: loc.id, treacheryUid: lockedDoor.uid, sourceName: "Locked Door" },
+            context: {
+              kind: "locked_door",
+              locationId: loc.id,
+              treacheryUid: lockedDoor.uid,
+              sourceCard: lockedDoor.card,
+              sourceName: "Locked Door",
+            },
           });
         });
         return state;
@@ -933,6 +939,88 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       return state;
     }
 
+    case "ST_USE_ASSET": {
+      if (state.pendingPrompt?.type !== "skill_test") return state;
+      const test = state.pendingPrompt.test;
+      if (test.stage !== "commit" || test.investigatorId !== action.investigatorId) return state;
+      const inv = getInvestigator(state, action.investigatorId);
+      const asset = inv.assets.find((a) => a.uid === action.assetUid);
+      if (!asset) return state;
+      const code = asset.card.canonicalCode || asset.card.code;
+
+      if (test.context.kind === "investigate") {
+        if (code === "01087" && asset.uses > 0 && !test.context.usesFlashlight) {
+          asset.uses -= 1;
+          test.context.usesFlashlight = true;
+          test.context.cardUid = asset.uid;
+          test.difficulty = Math.max(0, test.difficulty - 2);
+          const loc = test.context.locationId ? getLocation(state, test.context.locationId) : undefined;
+          test.difficultyLabel = loc
+            ? `Investigate ${loc.card.name} (shroud ${test.difficulty})`
+            : test.difficultyLabel.replace(/\(shroud \d+\)/i, `(shroud ${test.difficulty})`);
+          recalcSkillTest(state, test);
+          addLog(state, "test", `${inv.name} uses Flashlight (-2 shroud → ${test.difficulty}, ${asset.uses} supplies left).`, inv.id);
+          return state;
+        }
+        if (
+          code === "02028" &&
+          asset.uses > 0 &&
+          !test.context.cardUid &&
+          !test.context.usesFlashlight &&
+          !test.context.burglary &&
+          test.context.sourceCardCode !== "02028"
+        ) {
+          asset.uses -= 1;
+          test.context.cardUid = asset.uid;
+          test.context.sourceCardCode = "02028";
+          test.skill = "willpower";
+          test.baseSkillValue = getEffectiveSkill(state, inv, "willpower", { investigating: true });
+          recalcSkillTest(state, test);
+          addLog(state, "test", `${inv.name} uses Rite of Seeking (uses Willpower ${test.baseSkillValue}, ${asset.uses} charges left).`, inv.id);
+          return state;
+        }
+        if (
+          code === "01045" &&
+          !asset.exhausted &&
+          !test.context.cardUid &&
+          !test.context.usesFlashlight &&
+          !test.context.burglary
+        ) {
+          asset.exhausted = true;
+          test.context.burglary = true;
+          test.context.cardUid = asset.uid;
+          addLog(state, "test", `${inv.name} uses Burglary (gain 3 resources instead of clues on success).`, inv.id);
+          return state;
+        }
+      }
+
+      if (test.context.kind === "fight" && !test.context.cardUid && !test.context.sourceCardCode && test.context.enemyUid) {
+        const enemy = getEnemy(state, test.context.enemyUid);
+        if (!enemy) return state;
+        const applied = applyWeaponForFight(state, inv, enemy, asset.uid, code === "01086" && action.abilityIndex === 1);
+        if (!applied.ok) return state;
+        test.skill = applied.skill;
+        test.baseSkillValue = getEffectiveSkill(state, inv, applied.skill) + applied.bonus;
+        test.context.cardUid = asset.uid;
+        test.context.sourceCardCode = applied.sourceCardCode;
+        test.context.baseDamage = applied.baseDamage;
+        test.context.extraDamageOnMargin2 = applied.extraDamageOnMargin2;
+        test.context.marginDamage = applied.marginDamage;
+        test.context.shrivellingRisk = applied.shrivellingRisk;
+        test.context.baseballBatRisk = applied.baseballBatRisk;
+        recalcSkillTest(state, test);
+        addLog(
+          state,
+          "test",
+          `${inv.name} uses ${asset.card.name} (${applied.skill.toUpperCase()} ${test.baseSkillValue}, ${applied.marginDamage ? "margin" : applied.baseDamage} dmg).`,
+          inv.id
+        );
+        return state;
+      }
+
+      return state;
+    }
+
     case "ST_FAST_PUMP": {
       if (state.pendingPrompt?.type !== "skill_test") return state;
       const test = state.pendingPrompt.test;
@@ -947,6 +1035,8 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         (code === "01049" && (action.skill === "combat" || action.skill === "agility")) || // Hard Knocks
         (code === "01062" && (action.skill === "willpower" || action.skill === "intellect")) || // Arcane Studies
         (code === "01077" && (action.skill === "willpower" || action.skill === "agility")) || // Dig Deep
+        (code === "02109" && (action.skill === "willpower" || action.skill === "intellect")) || // Higher Education
+        (code === "02111" && (action.skill === "intellect" || action.skill === "agility")) || // Streetwise
         parseCardFeatures(asset.card).fastSkillPumps.some((p) => p.skill === action.skill);
       if (!legal) return state;
 
@@ -1388,6 +1478,146 @@ function initiateInvestigate(
   });
 }
 
+function applyWeaponForFight(
+  state: GameState,
+  inv: InvestigatorState,
+  enemy: NonNullable<ReturnType<typeof getEnemy>>,
+  weaponUid: string,
+  discardKnife?: boolean
+): {
+  ok: boolean;
+  skill: SkillType;
+  bonus: number;
+  baseDamage: number;
+  extraDamageOnMargin2: boolean;
+  marginDamage: boolean;
+  shrivellingRisk: boolean;
+  baseballBatRisk: boolean;
+  sourceCardCode?: string;
+} {
+  let skill: SkillType = "combat";
+  let bonus = 0;
+  let baseDamage = 1;
+  let extraDamageOnMargin2 = false;
+  let marginDamage = false;
+  let shrivellingRisk = false;
+  let baseballBatRisk = false;
+
+  const asset = inv.assets.find((a) => a.uid === weaponUid);
+  if (!asset) {
+    return { ok: true, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+  }
+  const sourceCardCode = asset.card.canonicalCode || asset.card.code;
+  switch (sourceCardCode) {
+    case "01006": {
+      // Roland's .38 Special
+      if (asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      asset.uses -= 1;
+      const loc = getLocation(state, inv.locationId);
+      bonus = loc && loc.clues > 0 ? 3 : 1;
+      baseDamage = 2;
+      break;
+    }
+    case "01016": {
+      // .45 Automatic
+      if (asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      asset.uses -= 1;
+      bonus = 1;
+      baseDamage = 2;
+      break;
+    }
+    case "01020": {
+      // Machete: +1 combat; +1 dmg if attacked enemy is ONLY enemy engaged with you
+      bonus = 1;
+      const engaged = getEngagedEnemies(state, inv.id);
+      const onlyThis = engaged.length === 1 && engaged[0].uid === enemy.uid;
+      baseDamage = onlyThis ? 2 : 1;
+      break;
+    }
+    case "01029": {
+      // Shotgun (Uses 2 ammo): +3 combat, margin damage 1..5
+      if (asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      asset.uses -= 1;
+      bonus = 3;
+      marginDamage = true;
+      break;
+    }
+    case "01044": {
+      // Switchblade: +1 dmg if succeed by 2+
+      extraDamageOnMargin2 = true;
+      break;
+    }
+    case "01047": {
+      // .41 Derringer: +2 combat, +1 dmg if succeed by 2+
+      if (asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      asset.uses -= 1;
+      bonus = 2;
+      extraDamageOnMargin2 = true;
+      break;
+    }
+    case "01060": {
+      // Shrivelling: uses Willpower, +1 dmg, horror on symbol
+      if (asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      asset.uses -= 1;
+      skill = "willpower";
+      baseDamage = 2;
+      shrivellingRisk = true;
+      break;
+    }
+    case "01074": {
+      // Baseball Bat: +2 combat, +1 dmg, discard on skull/auto_fail
+      bonus = 2;
+      baseDamage = 2;
+      baseballBatRisk = true;
+      break;
+    }
+    case "01086": {
+      // Knife
+      if (discardKnife) {
+        discardAssetFromPlay(state, inv, asset.uid);
+        bonus = 2;
+        baseDamage = 2;
+      } else {
+        bonus = 1;
+        baseDamage = 1;
+      }
+      break;
+    }
+    default: {
+      // Tier 2 Generic weapon
+      const f = parseCardFeatures(asset.card);
+      if (f.uses && asset.uses <= 0) {
+        return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      }
+      if (f.uses && asset.uses > 0) asset.uses -= 1;
+      skill = f.fightSkill || "combat";
+      bonus = f.fightBonus ?? 0;
+      baseDamage = 1 + (f.fightDamageBonus ?? 0);
+    }
+  }
+  return {
+    ok: true,
+    skill,
+    bonus,
+    baseDamage,
+    extraDamageOnMargin2,
+    marginDamage,
+    shrivellingRisk,
+    baseballBatRisk,
+    sourceCardCode,
+  };
+}
+
 function initiateFight(
   state: GameState,
   inv: InvestigatorState,
@@ -1405,94 +1635,16 @@ function initiateFight(
   let sourceCardCode: string | undefined;
 
   if (weaponUid) {
-    const asset = inv.assets.find((a) => a.uid === weaponUid);
-    if (asset) {
-      sourceCardCode = asset.card.canonicalCode || asset.card.code;
-      switch (sourceCardCode) {
-        case "01006": {
-          // Roland's .38 Special
-          if (asset.uses <= 0) return;
-          asset.uses -= 1;
-          const loc = getLocation(state, inv.locationId);
-          bonus = loc && loc.clues > 0 ? 3 : 1;
-          baseDamage = 2;
-          break;
-        }
-        case "01016": {
-          // .45 Automatic
-          if (asset.uses <= 0) return;
-          asset.uses -= 1;
-          bonus = 1;
-          baseDamage = 2;
-          break;
-        }
-        case "01020": {
-          // Machete: +1 combat; +1 dmg if attacked enemy is ONLY enemy engaged with you
-          bonus = 1;
-          const engaged = getEngagedEnemies(state, inv.id);
-          const onlyThis = engaged.length === 1 && engaged[0].uid === enemy.uid;
-          baseDamage = onlyThis ? 2 : 1;
-          break;
-        }
-        case "01029": {
-          // Shotgun (Uses 2 ammo): +3 combat, margin damage 1..5
-          if (asset.uses <= 0) return;
-          asset.uses -= 1;
-          bonus = 3;
-          marginDamage = true;
-          break;
-        }
-        case "01044": {
-          // Switchblade: +1 dmg if succeed by 2+
-          extraDamageOnMargin2 = true;
-          break;
-        }
-        case "01047": {
-          // .41 Derringer: +2 combat, +1 dmg if succeed by 2+
-          if (asset.uses <= 0) return;
-          asset.uses -= 1;
-          bonus = 2;
-          extraDamageOnMargin2 = true;
-          break;
-        }
-        case "01060": {
-          // Shrivelling: uses Willpower, +1 dmg, horror on symbol
-          if (asset.uses <= 0) return;
-          asset.uses -= 1;
-          skill = "willpower";
-          baseDamage = 2;
-          shrivellingRisk = true;
-          break;
-        }
-        case "01074": {
-          // Baseball Bat: +2 combat, +1 dmg, discard on skull/auto_fail
-          bonus = 2;
-          baseDamage = 2;
-          baseballBatRisk = true;
-          break;
-        }
-        case "01086": {
-          // Knife
-          if (discardKnife) {
-            discardAssetFromPlay(state, inv, asset.uid);
-            bonus = 2;
-            baseDamage = 2;
-          } else {
-            bonus = 1;
-            baseDamage = 1;
-          }
-          break;
-        }
-        default: {
-          // Tier 2 Generic weapon
-          const f = parseCardFeatures(asset.card);
-          if (f.uses && asset.uses > 0) asset.uses -= 1;
-          skill = f.fightSkill || "combat";
-          bonus = f.fightBonus ?? 0;
-          baseDamage = 1 + (f.fightDamageBonus ?? 0);
-        }
-      }
-    }
+    const applied = applyWeaponForFight(state, inv, enemy, weaponUid, discardKnife);
+    if (!applied.ok) return;
+    skill = applied.skill;
+    bonus = applied.bonus;
+    baseDamage = applied.baseDamage;
+    extraDamageOnMargin2 = applied.extraDamageOnMargin2;
+    marginDamage = applied.marginDamage;
+    shrivellingRisk = applied.shrivellingRisk;
+    baseballBatRisk = applied.baseballBatRisk;
+    sourceCardCode = applied.sourceCardCode;
   }
 
   const diff = getEnemyFight(state, enemy);

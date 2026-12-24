@@ -6,11 +6,13 @@ import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/e
 import { getCoreUpgradeOptions } from "@/data/notzData";
 import {
   getActiveInvestigators,
+  getEnemy,
   getInvestigator,
   getInvestigatorMaxHealth,
   getInvestigatorMaxSanity,
   getLocation,
   getSkillIconsForTest,
+  getUsableAssetsForSkillTest,
 } from "@/engine/queries";
 import {
   ArtDecoCorner,
@@ -24,7 +26,6 @@ import {
   toRoman,
 } from "./ArkhamSymbols";
 import { CardThumbnail } from "./CardVisual";
-import { parseCardFeatures } from "@/engine/genericCardParser";
 
 function getPromptKey(prompt: PendingPrompt): string {
   switch (prompt.type) {
@@ -54,11 +55,22 @@ function getPromptSummary(state: GameState, prompt: PendingPrompt): { label: str
         card: prompt.card,
       };
     case "skill_test": {
-      const locCard = prompt.test.context.locationId ? getLocation(state, prompt.test.context.locationId)?.card : undefined;
+      const ctx = prompt.test.context;
+      const isEncounterTest =
+        ctx.kind === "treachery" || ctx.kind === "locked_door" || ctx.kind === "agenda_willpower";
+      const locCard = ctx.locationId ? getLocation(state, ctx.locationId)?.card : undefined;
+      const displayCard =
+        ctx.sourceCard ??
+        (ctx.enemyUid ? getEnemy(state, ctx.enemyUid)?.card : undefined) ??
+        locCard;
       return {
-        label: prompt.test.context.kind === "location_enter" || prompt.test.context.kind === "location_leave" ? "Location Revelation Event" : "Skill Test",
+        label: isEncounterTest
+          ? "Encounter Card Test"
+          : ctx.kind === "location_enter" || ctx.kind === "location_leave"
+          ? "Location Revelation Event"
+          : "Skill Test",
         title: prompt.test.difficultyLabel,
-        card: locCard,
+        card: displayCard,
       };
     }
     case "assign_damage_horror":
@@ -707,26 +719,43 @@ function SkillTestModal({
   const inv = getInvestigator(state, test.investigatorId);
   const committedIcons = test.committedCards.reduce((s, c) => s + getSkillIconsForTest(c.card, test.skill), 0);
   const totalBeforeToken = test.baseSkillValue + committedIcons + test.fastPumpBonus;
-  const locCard = test.context.locationId ? getLocation(state, test.context.locationId)?.card : undefined;
-  const isLocationEvent = test.context.kind === "location_enter" || test.context.kind === "location_leave";
+  const ctx = test.context;
+  const locCard = ctx.locationId ? getLocation(state, ctx.locationId)?.card : undefined;
+  const displayCard =
+    ctx.sourceCard ??
+    (ctx.enemyUid ? getEnemy(state, ctx.enemyUid)?.card : undefined) ??
+    locCard;
+  const isEncounterTest =
+    ctx.kind === "treachery" || ctx.kind === "locked_door" || ctx.kind === "agenda_willpower";
+  const isLocationEvent = ctx.kind === "location_enter" || ctx.kind === "location_leave";
+  const displayIsLandscape = Boolean(
+    displayCard &&
+      (displayCard.type_code === "agenda" ||
+        displayCard.type_code === "act" ||
+        displayCard.type_code === "investigator" ||
+        displayCard.type_code === "scenario")
+  );
+  const encounterText = isEncounterTest
+    ? displayCard?.type_code === "agenda"
+      ? displayCard.back_text || displayCard.text
+      : displayCard?.text
+    : undefined;
 
-  const ally = !test.context.peril
+  const ally = !ctx.peril
     ? state.investigators.find((o) => o.id !== inv.id && !o.eliminated && o.locationId === inv.locationId)
     : undefined;
 
-  const pumpAssets = inv.assets.filter((a) => {
-    const code = a.card.canonicalCode || a.card.code;
-    return (
-      (code === "01017" && (test.skill === "willpower" || test.skill === "combat")) ||
-      (code === "01034" && (test.skill === "intellect" || test.skill === "agility")) ||
-      (code === "01049" && (test.skill === "combat" || test.skill === "agility")) ||
-      (code === "01062" && (test.skill === "willpower" || test.skill === "intellect")) ||
-      (code === "01077" && (test.skill === "willpower" || test.skill === "agility")) ||
-      (code === "02109" && (test.skill === "willpower" || test.skill === "intellect") && inv.hand.length >= 5) ||
-      (code === "02111" && (test.skill === "intellect" || test.skill === "agility") && inv.resources >= 2) ||
-      parseCardFeatures(a.card).fastSkillPumps.some((p) => p.skill === test.skill)
-    );
-  });
+  const assetOptions = getUsableAssetsForSkillTest(state, inv, test);
+  const activeAssetBadge = (() => {
+    if (ctx.usesFlashlight) return "Flashlight (−2 Shroud)";
+    if (ctx.burglary) return "Burglary (3 res on success)";
+    if (ctx.sourceCardCode === "02028") return "Rite of Seeking (Willpower)";
+    if (ctx.kind === "fight" && ctx.cardUid) {
+      const matched = inv.assets.find((a) => a.uid === ctx.cardUid);
+      if (matched) return `${matched.card.name} (${ctx.marginDamage ? "margin" : ctx.baseDamage ?? 1} Dmg)`;
+    }
+    return null;
+  })();
 
   const canWendy = !test.wendyUsed && inv.card.canonicalCode === "01005" && inv.hand.length > 0 && test.revealedTokens.length > 0;
   const canSureGamble = !test.sureGambleUsed && !test.autoFail && test.tokenModifier < 0 && inv.resources >= 2 && inv.hand.some((c) => c.card.canonicalCode === "01056");
@@ -742,16 +771,49 @@ function SkillTestModal({
 
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          {locCard && (
-            <div className={`${isLocationEvent ? "w-20 sm:w-24" : "w-14 sm:w-16"} shrink-0`}>
-              <CardThumbnail card={locCard} onClick={() => onInspect(locCard)} className="w-full" />
+          {displayCard && (
+            <div
+              data-testid="skill-test-source-card"
+              className={`${
+                isEncounterTest || isLocationEvent
+                  ? displayIsLandscape
+                    ? "w-32 sm:w-36"
+                    : "w-24 sm:w-28"
+                  : displayIsLandscape
+                  ? "w-20 sm:w-24"
+                  : "w-14 sm:w-16"
+              } shrink-0`}
+            >
+              <CardThumbnail
+                card={displayCard}
+                useBack={displayCard.type_code === "agenda" && Boolean(displayCard.backimagesrc)}
+                landscape={displayIsLandscape}
+                onClick={() => onInspect(displayCard)}
+                className="w-full"
+              />
             </div>
           )}
           <div className="min-w-0">
-            <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
-              {isLocationEvent ? "Location Revelation Event" : "Skill Test"} · {inv.name} {test.context.peril ? "· PERIL" : ""}
+            <div
+              className={`font-display text-[10px] font-bold uppercase tracking-[0.22em] ${
+                isEncounterTest ? "text-rose-300" : "text-[#d9b66b]"
+              }`}
+            >
+              {isEncounterTest
+                ? "Encounter Card Test"
+                : isLocationEvent
+                ? "Location Revelation Event"
+                : "Skill Test"}{" "}
+              · {inv.name} {ctx.peril ? "· PERIL" : ""}
             </div>
-            <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
+            <h2 className="font-arkham text-2xl leading-tight text-[#faf0d7]">{test.difficultyLabel}</h2>
+            {encounterText && (
+              <div
+                data-testid="skill-test-encounter-text"
+                className="arkham-inline-text mt-1.5 line-clamp-4 rounded-lg border border-rose-400/25 bg-black/45 px-2.5 py-1.5 text-xs leading-snug text-[#e6dac1]"
+                dangerouslySetInnerHTML={{ __html: formatArkhamText(encounterText) }}
+              />
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -771,10 +833,18 @@ function SkillTestModal({
               >
                 <Undo2 className="h-3 w-3 text-[#e4be6a]" /> Undo
               </button>
+              {activeAssetBadge && (
+                <span
+                  data-testid="skill-test-active-asset"
+                  className="inline-flex items-center gap-1 rounded-md border border-emerald-400/60 bg-[#0d2d22]/85 px-2 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-emerald-200"
+                >
+                  <Check className="h-3 w-3" /> Active: {activeAssetBadge}
+                </span>
+              )}
             </div>
           </div>
         </div>
-        <div className="rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">
+        <div className="shrink-0 rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">
           <div className="flex items-center justify-center gap-1.5 font-display text-[9px] uppercase tracking-widest text-[#bcae92]">
             <SkillIcon skill={test.skill} className="h-4 w-4 text-[#e4be6a]" />
             <span>{test.skill} vs Diff</span>
@@ -835,20 +905,59 @@ function SkillTestModal({
             </div>
           )}
 
-          {pumpAssets.length > 0 && inv.resources >= 1 && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#c9a24b]/30 bg-black/45 p-2">
-              <span className="mr-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
-                Fast Pumps ({inv.resources} res):
-              </span>
-              {pumpAssets.map((a) => (
-                <button
-                  key={a.uid}
-                  onClick={() => dispatch({ type: "ST_FAST_PUMP", investigatorId: inv.id, assetUid: a.uid, skill: test.skill })}
-                  className="rounded-md border border-[#d6ae55]/60 bg-[#3a280b] px-2.5 py-1 font-mono text-[11px] font-bold text-[#ffefc7] hover:bg-[#523910]"
-                >
-                  {a.card.name}: +{a.card.canonicalCode === "02111" ? 3 : a.card.canonicalCode === "02109" ? 2 : 1} {test.skill}
-                </button>
-              ))}
+          {assetOptions.length > 0 && (
+            <div
+              data-testid="skill-test-assets"
+              className="rounded-lg border border-[#c9a24b]/35 bg-black/45 p-2.5"
+            >
+              <div className="mb-1.5 flex items-center justify-between gap-2 font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
+                <span>Usable Equipped Assets</span>
+                <span className="font-mono text-[10px] font-normal normal-case text-[#bcae92]">
+                  {inv.resources} res available
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {assetOptions.map((opt) => {
+                  const code = opt.asset.card.canonicalCode || opt.asset.card.code;
+                  const testId = `st-use-asset-${code}${opt.abilityIndex ? `-${opt.abilityIndex}` : ""}`;
+                  return (
+                    <button
+                      key={`${opt.asset.uid}-${opt.actionKind}-${opt.abilityIndex ?? 0}`}
+                      type="button"
+                      data-testid={testId}
+                      onClick={() =>
+                        opt.actionKind === "use_asset"
+                          ? dispatch({
+                              type: "ST_USE_ASSET",
+                              investigatorId: inv.id,
+                              assetUid: opt.asset.uid,
+                              abilityIndex: opt.abilityIndex,
+                            })
+                          : dispatch({
+                              type: "ST_FAST_PUMP",
+                              investigatorId: inv.id,
+                              assetUid: opt.asset.uid,
+                              skill: test.skill,
+                            })
+                      }
+                      className="flex items-center gap-2.5 rounded-lg border border-[#d6ae55]/55 bg-[#23190c] p-1.5 text-left transition hover:border-[#f8dc8c] hover:bg-[#332410]"
+                    >
+                      <CardThumbnail card={opt.asset.card} className="w-10 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-arkham text-sm leading-tight text-[#fff1cf]">
+                          {opt.label}
+                        </div>
+                        <div className="truncate font-mono text-[10px] font-semibold text-emerald-300">
+                          {opt.effectText}
+                        </div>
+                        <div className="truncate font-mono text-[10px] text-[#bcae92]">
+                          Cost: {opt.costText}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -20,6 +20,7 @@ import {
   getMoveTargets,
   getSlotConflicts,
   getTotalDoomInPlay,
+  getUsableAssetsForSkillTest,
   isUniqueInPlay,
   shortestPathDistance,
 } from "@/engine/queries";
@@ -37,7 +38,7 @@ import {
   enterFailReactionOrResolve,
 } from "@/engine/helpers";
 import { evaluateChaosToken } from "@/engine/chaosBag";
-import { beginMythosPhase } from "@/engine/encounter";
+import { beginMythosPhase, resolveEncounterDraw } from "@/engine/encounter";
 
 function makeTestDeck(invCode: string, cardCodes: string[], id = "1"): LoadedDeck {
   const inv = getCoreCard(invCode);
@@ -621,5 +622,111 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     if (s.pendingPrompt?.type === "assign_damage_horror") {
       expect(s.pendingPrompt.assignment.sourceCard?.canonicalCode).toBe("01113");
     }
+  });
+
+  it("auto-populates sourceCard on encounter skill tests (Rotting Remains)", () => {
+    const s = advanceThroughSetup(makeStandardRolandWendy("torch", 808));
+    const rotting: CardInstance = {
+      uid: "rr_1",
+      card: getCoreCard("01163"),
+      ownerId: "encounter",
+      controllerId: "encounter",
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 0,
+      attachedByUids: [],
+    };
+    resolveEncounterDraw(s, s.investigators[0], rotting, { type: "none" });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type === "skill_test") {
+      expect(s.pendingPrompt.test.context.sourceCardCode).toBe("01163");
+      expect(s.pendingPrompt.test.context.sourceCard?.canonicalCode).toBe("01163");
+      expect(s.pendingPrompt.test.context.sourceCard?.name).toBe("Rotting Remains");
+    }
+  });
+
+  it("lets an investigator use Flashlight during an Investigate skill test once and spends 1 supply", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 809));
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const inv = s.investigators[0];
+    inv.assets.push({
+      uid: "fl_1",
+      card: getCoreCard("01087"),
+      ownerId: inv.id,
+      controllerId: inv.id,
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 3,
+      usesType: "supply",
+      attachedByUids: [],
+    });
+
+    s = gameReducer(s, { type: "ACTION_INVESTIGATE", investigatorId: "inv1" });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type !== "skill_test") return;
+
+    const beforeDiff = s.pendingPrompt.test.difficulty;
+    const optsBefore = getUsableAssetsForSkillTest(s, s.investigators[0], s.pendingPrompt.test);
+    expect(optsBefore.some((o) => o.asset.uid === "fl_1" && o.actionKind === "use_asset")).toBe(true);
+
+    s = gameReducer(s, { type: "ST_USE_ASSET", investigatorId: "inv1", assetUid: "fl_1" });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type !== "skill_test") return;
+
+    expect(s.pendingPrompt.test.difficulty).toBe(Math.max(0, beforeDiff - 2));
+    expect(s.pendingPrompt.test.context.usesFlashlight).toBe(true);
+    expect(s.investigators[0].assets.find((a) => a.uid === "fl_1")?.uses).toBe(2);
+    expect(getUsableAssetsForSkillTest(s, s.investigators[0], s.pendingPrompt.test).some((o) => o.asset.uid === "fl_1")).toBe(false);
+
+    // Double-use on same test is rejected
+    s = gameReducer(s, { type: "ST_USE_ASSET", investigatorId: "inv1", assetUid: "fl_1" });
+    expect(s.investigators[0].assets.find((a) => a.uid === "fl_1")?.uses).toBe(2);
+  });
+
+  it("lets an investigator apply .45 Automatic during a Fight skill test and spends 1 ammo", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 810));
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const inv = s.investigators[0];
+    inv.assets.push({
+      uid: "gun_1",
+      card: getCoreCard("01016"),
+      ownerId: inv.id,
+      controllerId: inv.id,
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 4,
+      usesType: "ammo",
+      attachedByUids: [],
+    });
+    const ghoul = spawnEnemyFromCard(s, getCoreCard("01160"), inv)!;
+    s = gameReducer(s, { type: "ACTION_FIGHT", investigatorId: "inv1", enemyUid: ghoul.uid });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type !== "skill_test") return;
+
+    const baseBefore = s.pendingPrompt.test.baseSkillValue;
+    const opts = getUsableAssetsForSkillTest(s, s.investigators[0], s.pendingPrompt.test);
+    expect(opts.some((o) => o.asset.uid === "gun_1" && o.actionKind === "use_asset")).toBe(true);
+
+    s = gameReducer(s, { type: "ST_USE_ASSET", investigatorId: "inv1", assetUid: "gun_1" });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type !== "skill_test") return;
+
+    expect(s.pendingPrompt.test.baseSkillValue).toBe(baseBefore + 1);
+    expect(s.pendingPrompt.test.context.baseDamage).toBe(2);
+    expect(s.pendingPrompt.test.context.sourceCardCode).toBe("01016");
+    expect(s.investigators[0].assets.find((a) => a.uid === "gun_1")?.uses).toBe(3);
+    expect(getUsableAssetsForSkillTest(s, s.investigators[0], s.pendingPrompt.test).some((o) => o.asset.uid === "gun_1")).toBe(false);
   });
 });

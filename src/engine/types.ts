@@ -285,6 +285,7 @@ export interface SkillTestActionContext {
   treacheryUid?: string;
   cardUid?: string; // weapon / spell / asset used
   sourceCardCode?: string;
+  sourceCard?: ArkhamCard;
   sourceName?: string;
   baseDamage?: number;
   damageBonus?: number;
@@ -661,6 +662,7 @@ export type GameAction =
   // Skill Test Actions
   | { type: "ST_SELECT_SKILL"; skill: SkillType }
   | { type: "ST_TOGGLE_COMMIT"; investigatorId: string; cardUid: string }
+  | { type: "ST_USE_ASSET"; investigatorId: string; assetUid: string; abilityIndex?: number }
   | { type: "ST_FAST_PUMP"; investigatorId: string; assetUid: string; skill: SkillType }
   | { type: "ST_REVEAL_TOKEN" }
   | { type: "ST_TOKEN_REACTION"; choice: "accept" | "wendy" | "sure_gamble" | "grotesque_pick"; discardUid?: string; keepIndex?: number }

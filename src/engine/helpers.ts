@@ -40,7 +40,7 @@ import {
 import { drawTokenFromBag, evaluateChaosToken, formatToken, isSymbolToken } from "./chaosBag";
 import { buildResolutionPrompt } from "./campaign";
 import { parseCardFeatures } from "./genericCardParser";
-import { getCoreCard } from "@/data/notzData";
+import { CORE_CARDS_BY_CODE, getCoreCard } from "@/data/notzData";
 
 export function cloneState(state: GameState): GameState {
   return structuredClone(state);
@@ -1136,6 +1136,19 @@ export function startSkillTest(
       investigating: params.context.kind === "investigate",
     }) + (params.bonusSkillValue ?? 0);
 
+  const resolvedSourceCard =
+    params.context.sourceCard ??
+    (params.context.sourceCardCode ? CORE_CARDS_BY_CODE[params.context.sourceCardCode] : undefined) ??
+    (params.context.treacheryUid
+      ? inv.threatArea.find((t) => t.uid === params.context.treacheryUid)?.card ??
+        (params.context.locationId
+          ? getLocation(state, params.context.locationId)?.attachments.find((a) => a.uid === params.context.treacheryUid)?.card
+          : undefined)
+      : undefined) ??
+    (params.context.kind === "agenda_willpower" ? getCurrentAgenda(state) ?? undefined : undefined) ??
+    (params.context.kind === "act_disrupt" ? getCurrentAct(state) ?? undefined : undefined) ??
+    (params.context.enemyUid ? getEnemy(state, params.context.enemyUid)?.card : undefined);
+
   const test: SkillTestState = {
     id: allocUid(state, "st"),
     investigatorId: inv.id,
@@ -1162,6 +1175,7 @@ export function startSkillTest(
     extraTokenDraws: 0,
     context: {
       ...params.context,
+      sourceCard: resolvedSourceCard,
       noChaosToken: params.context.noChaosToken || hasWillToSurvive,
     },
     continuation: params.continuation,
