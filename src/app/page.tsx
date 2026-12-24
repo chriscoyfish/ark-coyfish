@@ -4,6 +4,7 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { Difficulty, GameAction, GameState, LoadedDeck, ScenarioId } from "@/engine/types";
 import { createInitialCampaignState } from "@/engine/campaign";
 import { gameReducer } from "@/engine/reducer";
+import { recoverStuckSavedState } from "@/engine/encounter";
 import { CampaignSetup } from "@/components/CampaignSetup";
 import { GameTabletop } from "@/components/GameTabletop";
 
@@ -100,10 +101,12 @@ export default function HomePage() {
 
   const handleResume = useCallback(() => {
     if (savedState) {
-      setGameState(savedState);
+      const recovered = recoverStuckSavedState(savedState);
+      setGameState(recovered);
       setUndoStack([]);
+      persist(recovered);
     }
-  }, [savedState]);
+  }, [savedState, persist]);
 
   const handleDiscardSave = useCallback(() => {
     persist(null);

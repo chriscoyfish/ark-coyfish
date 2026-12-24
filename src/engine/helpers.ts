@@ -943,7 +943,7 @@ export function spendGroupClues(state: GameState, amount: number, fromLocId?: st
   return rem === 0;
 }
 
-export function advanceAct(state: GameState): void {
+export function advanceAct(state: GameState, continuation?: Continuation): void {
   const act = getCurrentAct(state);
   if (!act) return;
   const code = act.canonicalCode || act.code;
@@ -979,6 +979,7 @@ export function advanceAct(state: GameState): void {
       buttonLabel: "Continue",
       kind: "act",
       card: act,
+      continuation,
     };
     return;
   }
@@ -1029,6 +1030,7 @@ export function advanceAct(state: GameState): void {
       buttonLabel: "Continue",
       kind: "act",
       card: act,
+      continuation,
     };
     return;
   }
@@ -1087,6 +1089,7 @@ export function advanceAct(state: GameState): void {
       buttonLabel: "Continue",
       kind: "act",
       card: act,
+      continuation,
     };
     return;
   }
@@ -1121,6 +1124,7 @@ export function advanceAct(state: GameState): void {
       buttonLabel: "Continue",
       kind: "act",
       card: act,
+      continuation,
     };
     return;
   }

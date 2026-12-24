@@ -23,6 +23,7 @@ import {
   checkAgendaThreshold,
   checkInvestigatorDefeat,
   clearExpiredEffects,
+  cloneState,
   discardEncounterCard,
   discardRandomFromHand,
   drawEncounterCard,
@@ -962,7 +963,20 @@ export function runEndOfRoundEffects(state: GameState, step: number): void {
       ).length;
       if (ghouls > 0) {
         placeDoomOnAgenda(state, ghouls, true);
-        if (state.pendingPrompt) return;
+        if (state.pendingPrompt) {
+          if (state.pendingPrompt.type === "story" && !state.gameOver) {
+            state.promptQueue.push({
+              type: "story",
+              id: allocUid(state, "cont"),
+              title: "Continue Phase",
+              body: ["Proceed to the next step."],
+              buttonLabel: "Continue",
+              kind: "effect",
+              continuation: { type: "end_of_round_next", step: 2 },
+            });
+          }
+          return;
+        }
       }
     }
     step = 2;
@@ -1252,6 +1266,57 @@ export function checkEnemySpawnAndContinue(state: GameState, inv: InvestigatorSt
   if (!state.pendingPrompt) {
     resumeContinuation(state, continuation);
   }
+}
+
+export function recoverStuckSavedState(state: GameState): GameState {
+  const cloned = cloneState(state);
+
+  // Migrate legacy revealed Parlor (01115) saves where Lita (01117) remained in setAsideCards
+  if (cloned.scenario.id === "torch") {
+    const parlor = getLocation(cloned, "01115");
+    if (
+      parlor &&
+      parlor.revealed &&
+      !parlor.attachments.some((a) => a.card.canonicalCode === "01117") &&
+      !cloned.investigators.some((i) => i.assets.some((a) => a.card.canonicalCode === "01117"))
+    ) {
+      const scIdx = cloned.scenario.setAsideCards.findIndex((c) => c.card.canonicalCode === "01117");
+      if (scIdx !== -1) {
+        const [lita] = cloned.scenario.setAsideCards.splice(scIdx, 1);
+        lita.attachedTo = "01115";
+        parlor.attachments.push(lita);
+      }
+    }
+  }
+
+  if (cloned.gameOver || cloned.phase === "resolution" || cloned.pendingPrompt) {
+    return cloned;
+  }
+
+  if (cloned.promptQueue.length > 0) {
+    cloned.pendingPrompt = cloned.promptQueue.shift()!;
+    return cloned;
+  }
+
+  if (cloned.phase === "upkeep") {
+    addLog(cloned, "system", "Recovered end-of-round transition — starting next round.");
+    runEndOfRoundEffects(cloned, 1);
+  } else if (cloned.phase === "enemy") {
+    addLog(cloned, "system", "Recovered enemy phase transition.");
+    finishEnemyPhase(cloned);
+  } else if (cloned.phase === "mythos") {
+    addLog(cloned, "system", "Recovered mythos phase transition.");
+    beginInvestigationPhase(cloned);
+  } else if (cloned.phase === "setup") {
+    beginMythosPhase(cloned);
+  } else if (cloned.phase === "investigation") {
+    const active = cloned.investigators.find((i) => i.id === cloned.activeInvestigatorId);
+    if (!active || active.eliminated || active.turnEnded) {
+      advanceToNextInvestigatorOrEnemyPhase(cloned);
+    }
+  }
+
+  return cloned;
 }
 
 export function getUnusedUnusedExportsNote() {

@@ -1261,7 +1261,11 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       const { purpose, continuation, data } = state.pendingPrompt;
       state.pendingPrompt = null;
       handleOptionChoice(state, purpose, action.optionId, data, continuation);
-      if (!state.pendingPrompt) resumeContinuation(state, continuation);
+      if (!state.pendingPrompt) {
+        resumeContinuation(state, continuation);
+      } else {
+        preserveContinuationOnActivePrompt(state, continuation);
+      }
       return state;
     }
 
@@ -2798,6 +2802,54 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
   resumeContinuation(state, test.continuation);
 }
 
+function preserveContinuationOnActivePrompt(
+  state: GameState,
+  continuation?: Continuation
+): void {
+  if (!continuation || continuation.type === "none") return;
+  if (state.gameOver || state.phase === "resolution") return;
+  const prompt = state.pendingPrompt;
+  if (!prompt || prompt.type === "resolution") return;
+
+  if (
+    prompt.type === "story" ||
+    prompt.type === "choose_option" ||
+    prompt.type === "choose_cards" ||
+    prompt.type === "reaction_window" ||
+    prompt.type === "player_window"
+  ) {
+    if (!prompt.continuation || prompt.continuation.type === "none") {
+      prompt.continuation = continuation;
+      return;
+    }
+  } else if (prompt.type === "assign_damage_horror") {
+    if (!prompt.assignment.continuation || prompt.assignment.continuation.type === "none") {
+      prompt.assignment.continuation = continuation;
+      return;
+    }
+  } else if (prompt.type === "skill_test") {
+    if (!prompt.test.continuation || prompt.test.continuation.type === "none") {
+      prompt.test.continuation = continuation;
+      return;
+    }
+  }
+
+  const alreadyQueued = state.promptQueue.some(
+    (p) => p.type === "story" && JSON.stringify(p.continuation) === JSON.stringify(continuation)
+  );
+  if (!alreadyQueued) {
+    state.promptQueue.push({
+      type: "story",
+      id: allocUid(state, "cont"),
+      title: "Continue Phase",
+      body: ["Proceed to the next step."],
+      buttonLabel: "Continue",
+      kind: "effect",
+      continuation,
+    });
+  }
+}
+
 function handleOptionChoice(
   state: GameState,
   purpose: string,
@@ -2833,7 +2885,7 @@ function handleOptionChoice(
     if (optionId === "advance") {
       const needed = Number(data?.needed ?? 6);
       spendGroupClues(state, needed, "01112");
-      advanceAct(state);
+      advanceAct(state, continuation);
     }
   } else if (purpose === "gathering_act3_choice") {
     state.pendingPrompt = buildResolutionPrompt(state, optionId === "R1" ? "R1" : "R2");

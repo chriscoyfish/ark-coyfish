@@ -39,7 +39,7 @@ import {
   enterFailReactionOrResolve,
 } from "@/engine/helpers";
 import { evaluateChaosToken } from "@/engine/chaosBag";
-import { beginMythosPhase, resolveEncounterDraw } from "@/engine/encounter";
+import { beginMythosPhase, recoverStuckSavedState, resolveEncounterDraw, runEndOfRoundEffects } from "@/engine/encounter";
 
 function makeTestDeck(invCode: string, cardCodes: string[], id = "1"): LoadedDeck {
   const inv = getCoreCard(invCode);
@@ -772,5 +772,74 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     legacyParlor.revealed = true;
     expect(legacyParlor.attachments.length).toBe(0);
     expect(getLocationDisplayCards(legacy, legacyParlor).some((c) => c.card.canonicalCode === "01117")).toBe(true);
+  });
+
+  it("preserves end_of_round continuation when Gathering Act 2 advances and spawns Ghoul Priest", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 920));
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    // Advance Act 1 -> Hallway, Attic, Cellar, Parlor in play, investigators moved to Hallway
+    advanceAct(s);
+    s = gameReducer(s, { type: "DISMISS_STORY" });
+
+    // Place investigators in Hallway with 6 total clues during Round 1 Upkeep
+    s.round = 1;
+    s.phase = "upkeep";
+    s.investigators[0].locationId = "01112";
+    s.investigators[1].locationId = "01112";
+    s.investigators[0].clues = 3;
+    s.investigators[1].clues = 3;
+
+    runEndOfRoundEffects(s, 0);
+    expect(s.pendingPrompt?.type).toBe("choose_option");
+    s = gameReducer(s, { type: "CHOOSE_OPTION", optionId: "advance" });
+
+    // Act 2b story prompt opens with Ghoul Priest spawned & Lita in Parlor
+    expect(s.enemies.some((e) => e.card.canonicalCode === "01116")).toBe(true);
+    const parlor = s.locations.find((l) => l.id === "01115")!;
+    expect(parlor.attachments.some((a) => a.card.canonicalCode === "01117")).toBe(true);
+    expect(s.pendingPrompt?.type).toBe("story");
+    if (s.pendingPrompt?.type === "story") {
+      expect(s.pendingPrompt.continuation).toEqual({ type: "end_of_round_next", step: 1 });
+    }
+
+    // Dismissing Act 2b must advance into Round 2 Mythos phase, NOT remain stuck in upkeep!
+    s = gameReducer(s, { type: "DISMISS_STORY" });
+    expect(s.round).toBe(2);
+    expect(s.phase).toBe("mythos");
+    expect(s.pendingPrompt).not.toBeNull();
+  });
+
+  it("recovers already-saved games stuck in upkeep with null pendingPrompt after Ghoul Priest spawns", () => {
+    let stuck = advanceThroughSetup(makeStandardRolandWendy("torch", 921));
+    advanceAct(stuck);
+    stuck = gameReducer(stuck, { type: "DISMISS_STORY" });
+    advanceAct(stuck);
+    stuck = gameReducer(stuck, { type: "DISMISS_STORY" });
+    // Simulate legacy pre-fix save: stuck in upkeep with pendingPrompt = null and Lita in setAsideCards
+    stuck.round = 2;
+    stuck.phase = "upkeep";
+    stuck.pendingPrompt = null;
+    stuck.promptQueue = [];
+    const parlor = stuck.locations.find((l) => l.id === "01115")!;
+    const litaIdx = parlor.attachments.findIndex((a) => a.card.canonicalCode === "01117");
+    if (litaIdx !== -1) {
+      const [lita] = parlor.attachments.splice(litaIdx, 1);
+      lita.attachedTo = undefined;
+      stuck.scenario.setAsideCards.push(lita);
+    }
+
+    const recovered = recoverStuckSavedState(stuck);
+    expect(recovered.round).toBe(3);
+    expect(recovered.phase).toBe("mythos");
+    expect(recovered.pendingPrompt).not.toBeNull();
+    // Legacy Lita migrated into Parlor attachments too
+    expect(recovered.locations.find((l) => l.id === "01115")?.attachments.some((a) => a.card.canonicalCode === "01117")).toBe(true);
+    // Healthy mid-turn investigation save is left untouched
+    let healthy = advanceThroughSetup(makeStandardRolandWendy("torch", 922));
+    healthy = gameReducer(healthy, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const afterHealthy = recoverStuckSavedState(healthy);
+    expect(afterHealthy.phase).toBe("investigation");
+    expect(afterHealthy.round).toBe(healthy.round);
+    expect(afterHealthy.pendingPrompt).toBeNull();
   });
 });

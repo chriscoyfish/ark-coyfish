@@ -598,6 +598,45 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, "10-equal-asset-slots.png") });
     console.log(`[E2E] Verified prev agenda/act buttons, Lita Chantler in Parlor, and equal asset slots (${Math.round(eqBox.width)}x${Math.round(eqBox.height)}).`);
 
+    // 10. Verify resuming a stuck post-Ghoul-Priest upkeep save auto-recovers into next round Mythos draw
+    const stuckSave = JSON.parse(JSON.stringify(gatheringSave));
+    stuckSave.round = 2;
+    stuckSave.phase = "upkeep";
+    stuckSave.pendingPrompt = null;
+    stuckSave.promptQueue = [];
+    stuckSave.phaseEvents = [];
+    stuckSave.scenario.agendaIndex = 1;
+    stuckSave.scenario.agendaDoom = 1;
+    stuckSave.enemies = [
+      {
+        uid: "e2e_gp",
+        card: byCode["01116"],
+        locationId: "01112",
+        engagedWith: "inv1",
+        damage: 0,
+        doom: 0,
+        exhausted: false,
+        isWeakness: false,
+        enteredPlayRound: 2,
+      },
+    ];
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, stuckSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="story-modal"]', { timeout: 10000 });
+    const recRound = await page.locator('[data-testid="round-badge"]').innerText();
+    if (!/III/.test(recRound)) {
+      throw new Error(`Expected stuck Round 2 upkeep save to recover to Round III, got: ${recRound}`);
+    }
+    const recStory = await page.locator('[data-testid="story-modal"]').innerText();
+    if (!recStory.includes("Encounter Card Drawn") && !recStory.includes("Agenda")) {
+      throw new Error(`Expected Mythos prompt after recovery, got: ${recStory}`);
+    }
+    console.log(`[E2E] Verified stuck post-Ghoul-Priest upkeep save auto-recovers into ${recRound} Mythos prompt.`);
+
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);
     if (consoleErrors.length) console.log("Console errors:", consoleErrors);
