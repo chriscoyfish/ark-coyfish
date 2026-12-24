@@ -97,10 +97,18 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, "01c2-phase-transition.png") });
     await page.click('[data-testid="phase-transition-modal"]');
 
-    // Choose turn order -> peek board behind modal -> pick Roland
+    // Choose turn order -> peek board -> pick Roland (verify no "modal" wording shown to user)
     await page.waitForSelector('[data-testid="choose-turn-modal"]');
+    const turnOrderText = await page.locator('[data-testid="choose-turn-modal"]').innerText();
+    if (/modal/i.test(turnOrderText)) {
+      throw new Error(`Expected no "modal" wording in choose-turn-modal, got: ${turnOrderText}`);
+    }
     await page.click('[data-testid="toggle-peek-board-btn"]');
     await page.waitForSelector('[data-testid="choose-turn-peek-bar"]');
+    const peekBarText = await page.locator('[data-testid="choose-turn-peek-bar"]').innerText();
+    if (/modal/i.test(peekBarText)) {
+      throw new Error(`Expected no "modal" wording in choose-turn-peek-bar, got: ${peekBarText}`);
+    }
     await page.waitForSelector('[data-testid="location-01111"]');
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "01d-choose-turn-peek.png"), fullPage: true });
@@ -143,8 +151,27 @@ async function main() {
     await page.waitForSelector('[data-testid="skill-test-close-btn"]');
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "03b-skill-test-result.png") });
+    // Verify Undo button is clickable while skill test result is showing
+    const stUndo = page.locator('[data-testid="skill-test-undo-btn"]');
+    if (!(await stUndo.isEnabled())) {
+      throw new Error("Expected skill-test-undo-btn to be enabled on skill test result screen");
+    }
+    await stUndo.click();
+    await page.waitForTimeout(200);
+    // Re-advance back to result if undone to commit or reaction stage
+    if (await page.locator('[data-testid="reveal-token-btn"]').isVisible().catch(() => false)) {
+      await page.click('[data-testid="reveal-token-btn"]');
+      await page.waitForTimeout(300);
+    }
+    if (await page.locator('button:has-text("Accept Token")').isVisible().catch(() => false)) {
+      await page.click('button:has-text("Accept Token")');
+    }
+    if (await page.locator('button:has-text("Accept Failure")').isVisible().catch(() => false)) {
+      await page.click('button:has-text("Accept Failure")');
+    }
+    await page.waitForSelector('[data-testid="skill-test-close-btn"]');
     await page.click('[data-testid="skill-test-close-btn"]');
-    console.log("[E2E] Completed Investigate skill test.");
+    console.log("[E2E] Completed Investigate skill test (and verified Undo on result screen).");
 
     // 4. Verify localStorage persistence across reload!
     await page.reload({ waitUntil: "networkidle" });

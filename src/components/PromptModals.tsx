@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, RotateCcw, Shield, Sparkles, Trophy } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, RotateCcw, Shield, Sparkles, Trophy, Undo2 } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/engine/types";
 import { getCoreUpgradeOptions } from "@/data/notzData";
 import {
@@ -78,12 +78,16 @@ function getPromptSummary(state: GameState, prompt: PendingPrompt): { label: str
 
 export function PromptOverlay({
   state,
+  canUndo,
   dispatch,
   onInspect,
+  onUndo,
 }: {
   state: GameState;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const [peekedPromptKey, setPeekedPromptKey] = useState<string | null>(null);
   const prompt = state.pendingPrompt;
@@ -132,13 +136,26 @@ export function PromptOverlay({
               <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> Inspect {summary.card.name}
             </button>
           )}
+          {prompt.type === "skill_test" && canUndo && (
+            <button
+              type="button"
+              data-testid="skill-test-undo-btn"
+              onClick={() => {
+                setPeekedPromptKey(null);
+                onUndo();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
+            >
+              <Undo2 className="h-3.5 w-3.5 text-[#e4be6a]" /> Undo
+            </button>
+          )}
           <button
             type="button"
             data-testid="toggle-peek-board-btn"
             onClick={() => setPeekedPromptKey(null)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1a150f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
           >
-            <EyeOff className="h-3.5 w-3.5" /> {isTurnOrder ? "Show Selection Modal" : "Return to Prompt"}
+            <EyeOff className="h-3.5 w-3.5" /> {isTurnOrder ? "Back to Turn Order" : "Return"}
           </button>
         </div>
       </div>
@@ -185,9 +202,11 @@ export function PromptOverlay({
           <SkillTestModal
             state={state}
             test={prompt.test}
+            canUndo={canUndo}
             dispatch={dispatch}
             onInspect={onInspect}
             onPeekBoard={onPeekBoard}
+            onUndo={onUndo}
           />
         )}
         {prompt.type === "assign_damage_horror" && (
@@ -617,7 +636,7 @@ function ChooseTurnOrderModal({
           onClick={onPeekBoard}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/60 bg-[#1c160f] px-4 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
         >
-          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board Behind Modal
+          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
         </button>
       </div>
 
@@ -671,15 +690,19 @@ function ChooseTurnOrderModal({
 function SkillTestModal({
   state,
   test,
+  canUndo,
   dispatch,
   onInspect,
   onPeekBoard,
+  onUndo,
 }: {
   state: GameState;
   test: Extract<PendingPrompt, { type: "skill_test" }>["test"];
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
   onPeekBoard: () => void;
+  onUndo: () => void;
 }) {
   const inv = getInvestigator(state, test.investigatorId);
   const committedIcons = test.committedCards.reduce((s, c) => s + getSkillIconsForTest(c.card, test.skill), 0);
@@ -729,14 +752,26 @@ function SkillTestModal({
               {isLocationEvent ? "Location Revelation Event" : "Skill Test"} · {inv.name} {test.context.peril ? "· PERIL" : ""}
             </div>
             <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
-            <button
-              type="button"
-              data-testid="toggle-peek-board-btn"
-              onClick={onPeekBoard}
-              className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/50 bg-[#1c160f] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e]"
-            >
-              <Eye className="h-3 w-3 text-[#e4be6a]" /> View Board
-            </button>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="toggle-peek-board-btn"
+                onClick={onPeekBoard}
+                className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/50 bg-[#1c160f] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e]"
+              >
+                <Eye className="h-3 w-3 text-[#e4be6a]" /> View Board
+              </button>
+              <button
+                type="button"
+                data-testid="skill-test-undo-btn"
+                disabled={!canUndo}
+                onClick={onUndo}
+                title="Undo last action"
+                className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/50 bg-[#1c160f] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e] disabled:opacity-40"
+              >
+                <Undo2 className="h-3 w-3 text-[#e4be6a]" /> Undo
+              </button>
+            </div>
           </div>
         </div>
         <div className="rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">

@@ -134,7 +134,13 @@ export function GameTabletop({
       </div>
 
       {/* Active Prompt Modals */}
-      <PromptOverlay state={state} dispatch={dispatch} onInspect={handleInspect} />
+      <PromptOverlay
+        state={state}
+        canUndo={canUndo}
+        dispatch={dispatch}
+        onInspect={handleInspect}
+        onUndo={onUndo}
+      />
 
       {/* Act Ready to Advance Dialog */}
       {showActReadyModal && currentAct && (
