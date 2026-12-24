@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, Minus, Plus, RotateCcw, Shield, Sparkles, Trophy, Undo2 } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/engine/types";
-import { CORE_CARDS_BY_CODE, getCoreUpgradeOptions } from "@/data/notzData";
+import { ALL_BUNDLED_CARDS_BY_CODE, getCardXpCost, getUpgradeOptions } from "@/data/cardRegistry";
 import {
   getActiveInvestigators,
   getEnemy,
@@ -759,6 +759,10 @@ function SkillTestModal({
 
   const canWendy = !test.wendyUsed && inv.card.canonicalCode === "01005" && inv.hand.length > 0 && test.revealedTokens.length > 0;
   const canSureGamble = !test.sureGambleUsed && !test.autoFail && test.tokenModifier < 0 && inv.resources >= 2 && inv.hand.some((c) => c.card.canonicalCode === "01056");
+  const canStrokeOfLuck = test.committedCards.some((c) => c.card.canonicalCode === "02271");
+  const canRexElderFail = inv.card.canonicalCode === "02002" && test.revealedTokens.includes("elder_sign");
+  const canCheatAct1 = state.scenario.id === "the_house_always_wins" && !state.scenario.cheatedThisRound && test.revealedTokens.length > 0;
+  const canJimTrumpet = test.revealedTokens.includes("skull") && inv.assets.some((a) => a.card.canonicalCode === "02012" && !a.exhausted);
   const canLucky = !test.luckyUsed && !test.autoFail && inv.resources >= 1 && inv.hand.some((c) => c.card.canonicalCode === "01080" || c.card.canonicalCode === "01084");
   const canLookWhatIFound = test.context.kind === "investigate" && Math.abs(test.margin) <= 2 && inv.resources >= 2 && inv.hand.some((c) => c.card.canonicalCode === "01079");
 
@@ -1086,6 +1090,38 @@ function SkillTestModal({
                       className="rounded-lg border border-emerald-300/60 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-4 py-2 font-display text-xs font-bold uppercase text-emerald-100"
                     >
                       Sure Gamble (2 res: flip − to +)
+                    </button>
+                  )}
+                  {canStrokeOfLuck && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "stroke_of_luck" })}
+                      className="rounded-lg border border-amber-300/70 bg-gradient-to-b from-[#6e4c14] to-[#3f2a08] px-4 py-2 font-display text-xs font-bold uppercase text-amber-100"
+                    >
+                      Exile Stroke of Luck (Auto-Succeed)
+                    </button>
+                  )}
+                  {canRexElderFail && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "rex_elder_fail" })}
+                      className="rounded-lg border border-sky-400/60 bg-[#1b4a78] px-4 py-2 font-display text-xs font-bold uppercase text-sky-100"
+                    >
+                      Rex: Fail &amp; Draw 3 Cards
+                    </button>
+                  )}
+                  {canCheatAct1 && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "cheat_act1" })}
+                      className="rounded-lg border border-purple-400/60 bg-[#4b2163] px-4 py-2 font-display text-xs font-bold uppercase text-purple-100"
+                    >
+                      Cheat (Treat Token as +1)
+                    </button>
+                  )}
+                  {canJimTrumpet && (
+                    <button
+                      onClick={() => dispatch({ type: "ST_TOKEN_REACTION", choice: "jim_trumpet" })}
+                      className="rounded-lg border border-purple-300/60 bg-[#3a1f52] px-4 py-2 font-display text-xs font-bold uppercase text-purple-100"
+                    >
+                      Jim&apos;s Trumpet: Heal 1 Horror
                     </button>
                   )}
                   {canWendy && (
@@ -1536,11 +1572,14 @@ function ResolutionModal({
   onInspect: (card: ArkhamCard) => void;
 }) {
   const [litaTarget, setLitaTarget] = useState<string>(state.leadInvestigatorId);
+  const [storyAssetAssignments, setStoryAssetAssignments] = useState<Record<string, string>>(() =>
+    Object.fromEntries((prompt.storyAssetOffers ?? []).map((o) => [o.code, state.leadInvestigatorId]))
+  );
   const [upgrades, setUpgrades] = useState<Array<{ invId: string; addCode: string }>>([]);
 
   const adjustUpgrade = (invId: string, card: ArkhamCard, delta: 1 | -1) => {
     const inv = state.investigators.find((i) => i.id === invId)!;
-    const cost = card.xp ?? 0;
+    const cost = getCardXpCost(card);
     const deckLimit = card.deck_limit ?? 2;
     const alreadyInDeck = inv.deckCardCodes.filter((c) => c === card.code).length;
     const maxAddable = Math.max(0, deckLimit - alreadyInDeck);
@@ -1554,14 +1593,10 @@ function ResolutionModal({
       }
       const spent = prev
         .filter((u) => u.invId === invId)
-        .reduce(
-          (s, u) =>
-            s +
-            (inv.cardsByCode[u.addCode]?.xp ??
-              CORE_CARDS_BY_CODE[u.addCode]?.xp ??
-              0),
-          0
-        );
+        .reduce((s, u) => {
+          const uc = inv.cardsByCode[u.addCode] ?? ALL_BUNDLED_CARDS_BY_CODE[u.addCode];
+          return s + (uc ? getCardXpCost(uc) : 0);
+        }, 0);
       if (currentCount >= maxAddable || spent + cost > inv.xp) return prev;
       return [...prev, { invId, addCode: card.code }];
     });
@@ -1643,19 +1678,61 @@ function ResolutionModal({
         </div>
       )}
 
+      {prompt.interludeNotes && prompt.interludeNotes.length > 0 && (
+        <div className="mt-4 rounded-lg border border-amber-400/45 bg-[#2a1f0e]/75 p-3 text-xs">
+          <div className="font-display font-bold uppercase tracking-wider text-amber-200">
+            Campaign Interlude
+          </div>
+          <ul className="mt-1 space-y-1 text-[#f3e3be]">
+            {prompt.interludeNotes.map((n, i) => (
+              <li key={i}>• {n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {prompt.storyAssetOffers && prompt.storyAssetOffers.length > 0 && prompt.nextScenarioId && (
+        <div className="mt-4 space-y-2 rounded-lg border border-emerald-400/45 bg-[#0d2d22]/65 p-3 text-xs">
+          <div className="font-display font-bold uppercase tracking-wider text-emerald-200">
+            Assign Earned Story Assets:
+          </div>
+          {prompt.storyAssetOffers.map((offer) => (
+            <div key={offer.code} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#faf0d7]">{offer.name}</span>
+              <div className="flex gap-1.5">
+                {state.investigators.map((i) => (
+                  <button
+                    key={`${offer.code}_${i.id}`}
+                    type="button"
+                    onClick={() => setStoryAssetAssignments((prev) => ({ ...prev, [offer.code]: i.id }))}
+                    className={`rounded-md px-2.5 py-1 font-display text-[10px] font-bold uppercase ${
+                      (storyAssetAssignments[offer.code] ?? state.leadInvestigatorId) === i.id
+                        ? "border border-emerald-300/70 bg-gradient-to-b from-[#256b52] to-[#123c2d] text-white"
+                        : "border border-white/15 bg-black/45 text-emerald-200"
+                    }`}
+                  >
+                    {i.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {prompt.nextScenarioId && (
         <div className="mt-4 rounded-lg border border-[#c9a24b]/30 bg-black/45 p-3">
           <div className="mb-2 font-display text-[10px] font-bold uppercase tracking-wider text-[#d9b66b]">
-            Spend XP on Core Set Upgrades (Optional)
+            Spend XP on Deck Upgrades (Optional · Core &amp; Dunwich)
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {state.investigators.map((inv) => {
-              const opts = getCoreUpgradeOptions(inv.card, inv.xp);
+              const opts = getUpgradeOptions(inv.card, inv.xp, state.campaignLog);
               const invUpgrades = upgrades.filter((u) => u.invId === inv.id);
-              const spent = invUpgrades.reduce(
-                (s, u) => s + (inv.cardsByCode[u.addCode]?.xp ?? CORE_CARDS_BY_CODE[u.addCode]?.xp ?? 0),
-                0
-              );
+              const spent = invUpgrades.reduce((s, u) => {
+                const uc = inv.cardsByCode[u.addCode] ?? ALL_BUNDLED_CARDS_BY_CODE[u.addCode];
+                return s + (uc ? getCardXpCost(uc) : 0);
+              }, 0);
               const remainingXp = inv.xp - spent;
               const totalSelected = invUpgrades.length;
               return (
@@ -1668,15 +1745,15 @@ function ResolutionModal({
                   </div>
                   <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
                     {opts.map((card) => {
-                      const cost = card.xp ?? 0;
+                      const cost = getCardXpCost(card);
                       const deckLimit = card.deck_limit ?? 2;
                       const alreadyInDeck = inv.deckCardCodes.filter((c) => c === card.code).length;
                       const maxAddable = Math.max(0, deckLimit - alreadyInDeck);
                       const qty = invUpgrades.filter((u) => u.addCode === card.code).length;
                       const lowerCopies = inv.deckCardCodes.filter((c) => {
                         if (c === card.code) return false;
-                        const existing = inv.cardsByCode[c] ?? CORE_CARDS_BY_CODE[c];
-                        return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < cost);
+                        const existing = inv.cardsByCode[c] ?? ALL_BUNDLED_CARDS_BY_CODE[c];
+                        return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < (card.xp ?? 0));
                       }).length;
                       const canAdd = qty < maxAddable && cost <= remainingXp;
                       return (
@@ -1750,6 +1827,7 @@ function ResolutionModal({
             dispatch({
               type: "PROCEED_RESOLUTION",
               addLitaToInvId: prompt.litaAvailable ? litaTarget : undefined,
+              storyAssetAssignments: prompt.storyAssetOffers?.length ? storyAssetAssignments : undefined,
               upgrades,
             })
           }

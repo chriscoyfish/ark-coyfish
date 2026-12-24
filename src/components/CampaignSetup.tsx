@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Play, ShieldAlert, CheckCircle2, RotateCcw, Search, ExternalLink } from "lucide-react";
-import { Difficulty, LoadedDeck, ScenarioId } from "@/engine/types";
+import { Loader2, Play, ShieldAlert, CheckCircle2, RotateCcw, Search, ExternalLink, Sparkles } from "lucide-react";
+import { CampaignId, Difficulty, LoadedDeck, ScenarioId } from "@/engine/types";
 import { CHAOS_BAGS, CURATED_DECK_PRESETS } from "@/data/notzData";
+import { DWL_CHAOS_BAGS, DWL_SCENARIO_META, DWL_SCENARIO_ORDER, POPULAR_INDIVIDUAL_DECKS } from "@/data/dwlData";
 import {
   AgilityGlyph,
   ArtDecoCorner,
@@ -38,17 +39,23 @@ export function CampaignSetup({
   onResume: () => void;
   onDiscardSave: () => void;
 }) {
-  const [url1, setUrl1] = useState("https://arkhamdb.com/decklist/view/1");
-  const [url2, setUrl2] = useState("https://arkhamdb.com/decklist/view/2");
+  const [url1, setUrl1] = useState("https://arkhamdb.com/deck/view/6515017");
+  const [url2, setUrl2] = useState("https://arkhamdb.com/decklist/view/21596");
   const [deck1, setDeck1] = useState<LoadedDeck | null>(null);
   const [deck2, setDeck2] = useState<LoadedDeck | null>(null);
   const [loading1, setLoading1] = useState(false);
   const [loading2, setLoading2] = useState(false);
   const [error1, setError1] = useState<string | null>(null);
   const [error2, setError2] = useState<string | null>(null);
+  const [campaignId, setCampaignId] = useState<CampaignId>("notz");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [lead, setLead] = useState<"inv1" | "inv2">("inv1");
   const [startScenario, setStartScenario] = useState<ScenarioId>("torch");
+
+  function switchCampaign(next: CampaignId) {
+    setCampaignId(next);
+    setStartScenario(next === "dwl" ? "extracurricular_activity" : "torch");
+  }
 
   async function fetchDeck(slot: 1 | 2, urlOverride?: string) {
     const targetUrl = (urlOverride ?? (slot === 1 ? url1 : url2)).trim();
@@ -104,7 +111,7 @@ export function CampaignSetup({
                 Arkham<span className="text-[#d9af52]">Online</span>
               </h1>
               <p className="mt-0.5 font-display text-[10px] uppercase tracking-[0.2em] text-[#a6967a]">
-                The Card Game · Night of the Zealot · 2-Handed Solo
+                The Card Game · Night of the Zealot &amp; Dunwich Legacy · 2-Handed Solo
               </p>
             </div>
           </div>
@@ -121,12 +128,47 @@ export function CampaignSetup({
       <main className="mx-auto max-w-7xl space-y-6 px-4 pt-6 sm:px-6">
         {/* Intro Heading */}
         <div className="text-center">
-          <p className="font-story mx-auto max-w-2xl text-lg italic text-[#cfc0a2]">
-            Open the ArkhamDB archives, assemble two investigator dossiers, and play through{" "}
-            <span className="text-[#f0cd7e]">The Gathering</span>,{" "}
-            <span className="text-[#f0cd7e]">The Midnight Masks</span>, and{" "}
-            <span className="text-[#f0cd7e]">The Devourer Below</span>.
+          <p className="font-story mx-auto max-w-3xl text-lg italic text-[#cfc0a2]">
+            {campaignId === "dwl" ? (
+              <>
+                Investigate Miskatonic University, infiltrate the Clover Club, and pursue the horrors of{" "}
+                <span className="text-[#f0cd7e]">The Dunwich Legacy</span> through all eight scenarios.
+              </>
+            ) : (
+              <>
+                Open the ArkhamDB archives, assemble two investigator dossiers, and play through{" "}
+                <span className="text-[#f0cd7e]">The Gathering</span>,{" "}
+                <span className="text-[#f0cd7e]">The Midnight Masks</span>, and{" "}
+                <span className="text-[#f0cd7e]">The Devourer Below</span>.
+              </>
+            )}
           </p>
+          <div className="mt-4 inline-flex rounded-xl border border-[#c9a24b]/40 bg-black/55 p-1 shadow-lg">
+            <button
+              type="button"
+              data-testid="campaign-btn-notz"
+              onClick={() => switchCampaign("notz")}
+              className={`rounded-lg px-4 py-2 font-display text-xs font-bold uppercase tracking-[0.14em] transition ${
+                campaignId === "notz"
+                  ? "bg-gradient-to-b from-[#e4be6a] to-[#a97b28] text-[#140e07] shadow"
+                  : "text-[#cbb995] hover:text-[#faf0d7]"
+              }`}
+            >
+              Night of the Zealot (3)
+            </button>
+            <button
+              type="button"
+              data-testid="campaign-btn-dwl"
+              onClick={() => switchCampaign("dwl")}
+              className={`rounded-lg px-4 py-2 font-display text-xs font-bold uppercase tracking-[0.14em] transition ${
+                campaignId === "dwl"
+                  ? "bg-gradient-to-b from-[#256b52] to-[#123c2d] text-[#e6fff4] shadow"
+                  : "text-[#cbb995] hover:text-[#faf0d7]"
+              }`}
+            >
+              The Dunwich Legacy (8)
+            </button>
+          </div>
         </div>
 
         {/* Resume Saved Campaign Banner */}
@@ -165,19 +207,32 @@ export function CampaignSetup({
           <ArtDecoCorner position="tl" />
           <ArtDecoCorner position="tr" />
           <ArtDecoDivider label="Curated ArkhamDB Deck Pairs" />
-          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {CURATED_DECK_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => applyPreset(p.url1, p.url2)}
-                className="group rounded-xl border border-[#c9a24b]/30 bg-black/45 p-3.5 text-left transition-all hover:border-[#e6c26e]/80 hover:bg-[#1a150f]"
-              >
-                <div className="font-arkham text-base text-[#f3e3be] group-hover:text-[#ffe8ab]">
-                  {p.label}
-                </div>
-                <div className="mt-1 text-xs italic text-[#b9aa8e]">{p.description}</div>
-              </button>
-            ))}
+          <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {CURATED_DECK_PRESETS.map((p) => {
+              const featured = p.id === "daniela-rex";
+              return (
+                <button
+                  key={p.id}
+                  data-testid={`preset-${p.id}`}
+                  onClick={() => applyPreset(p.url1, p.url2)}
+                  className={`group rounded-xl border p-3.5 text-left transition-all ${
+                    featured
+                      ? "border-emerald-400/65 bg-gradient-to-br from-[#0e261c]/85 to-black/65 hover:border-[#f0cd7e]"
+                      : "border-[#c9a24b]/30 bg-black/45 hover:border-[#e6c26e]/80 hover:bg-[#1a150f]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-arkham text-base leading-snug text-[#f3e3be] group-hover:text-[#ffe8ab]">
+                      {p.label}
+                    </div>
+                    {featured && (
+                      <Sparkles className="h-4 w-4 shrink-0 text-emerald-300" />
+                    )}
+                  </div>
+                  <div className="mt-1 text-xs italic text-[#b9aa8e]">{p.description}</div>
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -263,6 +318,44 @@ export function CampaignSetup({
                     </button>
                   </div>
 
+                  <div className="space-y-1.5">
+                    <div className="font-display text-[9px] font-bold uppercase tracking-[0.16em] text-[#a99a7e]">
+                      Popular Investigators &amp; Decks
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {POPULAR_INDIVIDUAL_DECKS.map((d) => {
+                        const dt = FACTION_THEME[d.faction] || FACTION_THEME.neutral;
+                        const active = s.url.trim() === d.url;
+                        return (
+                          <button
+                            key={`${s.slot}_${d.id}`}
+                            type="button"
+                            data-testid={`popular-deck-${s.slot}-${d.id}`}
+                            disabled={s.loading}
+                            onClick={() => {
+                              s.setUrl(d.url);
+                              fetchDeck(s.slot, d.url);
+                            }}
+                            title={`${d.investigatorName} — ${d.name} (${d.tag})`}
+                            className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition disabled:opacity-50 ${
+                              active
+                                ? "ring-1 ring-[#f0cd7e] brightness-125"
+                                : "hover:brightness-115"
+                            }`}
+                            style={{
+                              borderColor: d.featured ? "rgba(52, 211, 153, 0.75)" : dt.border,
+                              background: d.featured ? "rgba(14, 46, 34, 0.85)" : dt.badgeBg,
+                              color: d.featured ? "#d1fae5" : dt.text,
+                            }}
+                          >
+                            {d.featured ? "★ " : ""}
+                            {d.investigatorName.split(" ")[0]} ({d.tag.split("·").pop()?.trim() || d.investigatorCode})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {s.error && (
                     <div className="flex items-start gap-2 rounded-lg border border-rose-400/50 bg-[#3a0f16]/90 p-3 text-xs text-rose-100">
                       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
@@ -317,7 +410,7 @@ export function CampaignSetup({
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-1">
-              {CHAOS_BAGS[difficulty].map((tok, idx) => (
+              {(campaignId === "dwl" ? DWL_CHAOS_BAGS[difficulty] : CHAOS_BAGS[difficulty]).map((tok, idx) => (
                 <ChaosTokenBadge key={`${tok}_${idx}`} token={tok as never} size="xs" />
               ))}
             </div>
@@ -326,28 +419,49 @@ export function CampaignSetup({
           {/* Starting Scenario */}
           <div>
             <span className="font-display text-[10px] font-bold uppercase tracking-[0.2em] text-[#c9ae74]">
-              Scenario Dossier
+              Scenario Dossier · {campaignId === "dwl" ? "Dunwich Legacy" : "Night of the Zealot"}
             </span>
-            <div className="mt-2 flex flex-col gap-1.5">
-              {(
-                [
-                  { id: "torch", label: "Full Campaign (Starts: I. The Gathering)" },
-                  { id: "arkham", label: "Standalone Jump: II. The Midnight Masks" },
-                  { id: "tentacles", label: "Standalone Jump: III. The Devourer Below" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => setStartScenario(opt.id)}
-                  className={`rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
-                    startScenario === opt.id
-                      ? "border-[#e2be71]/70 bg-gradient-to-r from-[#2e2314] to-[#17120c] text-[#f8e8c1]"
-                      : "border-[#c9a24b]/20 bg-black/40 text-[#b4a487] hover:border-[#c9a24b]/50"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="mt-2 flex max-h-48 flex-col gap-1.5 overflow-y-auto pr-1">
+              {campaignId === "notz"
+                ? (
+                    [
+                      { id: "torch", label: "Full Campaign (Starts: I. The Gathering)" },
+                      { id: "arkham", label: "Standalone Jump: II. The Midnight Masks" },
+                      { id: "tentacles", label: "Standalone Jump: III. The Devourer Below" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      data-testid={`scenario-btn-${opt.id}`}
+                      onClick={() => setStartScenario(opt.id)}
+                      className={`rounded-lg border px-3 py-2 text-left text-xs font-semibold transition ${
+                        startScenario === opt.id
+                          ? "border-[#e2be71]/70 bg-gradient-to-r from-[#2e2314] to-[#17120c] text-[#f8e8c1]"
+                          : "border-[#c9a24b]/20 bg-black/40 text-[#b4a487] hover:border-[#c9a24b]/50"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))
+                : DWL_SCENARIO_ORDER.map((id) => {
+                    const meta = DWL_SCENARIO_META[id];
+                    const isStart = id === "extracurricular_activity" || id === "the_house_always_wins";
+                    return (
+                      <button
+                        key={id}
+                        data-testid={`scenario-btn-${id}`}
+                        onClick={() => setStartScenario(id)}
+                        className={`rounded-lg border px-3 py-1.5 text-left text-xs font-semibold transition ${
+                          startScenario === id
+                            ? "border-emerald-300/70 bg-gradient-to-r from-[#12382a] to-[#0c1d16] text-[#e6fff4]"
+                            : "border-[#c9a24b]/20 bg-black/40 text-[#b4a487] hover:border-[#c9a24b]/50"
+                        }`}
+                      >
+                        {isStart ? "Campaign Start · " : "Standalone · "}
+                        {meta.header}: {meta.name}
+                      </button>
+                    );
+                  })}
             </div>
           </div>
 
@@ -362,7 +476,12 @@ export function CampaignSetup({
                   difficulty,
                   leadInvestigatorId: lead,
                   startScenarioId: startScenario,
-                  mode: startScenario === "torch" ? "campaign" : "standalone",
+                  mode:
+                    startScenario === "torch" ||
+                    startScenario === "extracurricular_activity" ||
+                    startScenario === "the_house_always_wins"
+                      ? "campaign"
+                      : "standalone",
                 })
               }
               disabled={!canStart}
@@ -370,7 +489,7 @@ export function CampaignSetup({
               className="font-display flex items-center justify-center gap-2 rounded-xl border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-6 py-4 text-lg font-bold tracking-[0.12em] text-[#140e07] shadow-xl shadow-black/60 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Play className="h-5 w-5 fill-current" />
-              Enter Arkham
+              {campaignId === "dwl" ? "Enter Dunwich" : "Enter Arkham"}
             </button>
             <p className="text-center font-mono text-[11px] text-[#a99a7e]">
               {canStart

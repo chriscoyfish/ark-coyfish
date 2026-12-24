@@ -85,6 +85,13 @@ export function InvestigatorPanel({
     !inv.skidsUsedThisTurn &&
     inv.resources >= 2 &&
     !state.pendingPrompt;
+  const canPeteFast =
+    inv.card.canonicalCode === "02005" &&
+    !inv.eliminated &&
+    !inv.peteUsedThisRound &&
+    inv.hand.length > 0 &&
+    inv.assets.some((a) => a.exhausted) &&
+    !state.pendingPrompt;
 
   return (
     <section
@@ -252,6 +259,15 @@ export function InvestigatorPanel({
                   <Zap className="h-3.5 w-3.5" /> Skids: 2 Res → +1 Act
                 </button>
               )}
+              {canPeteFast && (
+                <button
+                  data-testid={`${inv.id}-pete-fast`}
+                  onClick={() => dispatch({ type: "FAST_ACTIVATE_INVESTIGATOR", investigatorId: inv.id })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/60 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-emerald-100"
+                >
+                  <Zap className="h-3.5 w-3.5" /> Pete: Disc → Ready Asset
+                </button>
+              )}
               <button
                 disabled={Boolean(state.pendingPrompt)}
                 onClick={() => dispatch({ type: "PASS_TURN", investigatorId: inv.id })}
@@ -377,7 +393,13 @@ export function InvestigatorPanel({
 
               {inv.threatArea.map((tr) => {
                 const code = tr.card.canonicalCode || tr.card.code;
-                const is2ActDiscard = code === "01098" || code === "01099" || code === "01100";
+                const is2ActDiscard =
+                  code === "01098" ||
+                  code === "01099" ||
+                  code === "01100" ||
+                  code === "02015" ||
+                  code === "02038" ||
+                  code === "02039";
                 const isHospital = code === "01011";
                 const isNecro = code === "01009";
                 const isDreams = code === "01182";
@@ -712,8 +734,12 @@ function AssetCardChip({
   const canUseDaisy = isTome && inv.bonusTomeActions > 0 && state.phase === "investigation" && state.activeInvestigatorId === inv.id && !state.pendingPrompt;
   const canTriggerAction = canAct || canUseDaisy;
 
-  const isWeapon = ["01006", "01016", "01020", "01029", "01044", "01047", "01060", "01074", "01086"].includes(code);
-  const canFire = isWeapon && enemiesHereCount > 0 && (!["01006", "01016", "01029", "01047", "01060"].includes(code) || asset.uses > 0);
+  const isWeapon = [
+    "01006", "01016", "01020", "01029", "01044", "01047", "01060", "01074", "01086",
+    "12002", "05118", "02010", "02032", "02152", "02154", "02301", "02304", "02306",
+  ].includes(code);
+  const ammoGatedWeapons = ["01006", "01016", "01029", "01047", "01060", "02010", "02154", "02301", "02304", "02306"];
+  const canFire = isWeapon && enemiesHereCount > 0 && (!ammoGatedWeapons.includes(code) || asset.uses > 0);
   const canFlashlight = code === "01087" && asset.uses > 0;
   const canFirstAid = code === "01019" && asset.uses > 0;
   const canBook = code === "01031" && !asset.exhausted;
@@ -724,6 +750,13 @@ function AssetCardChip({
   const canScrying = code === "01061" && !asset.exhausted && asset.uses > 0;
   const canBookShadows = code === "01070" && !asset.exhausted;
   const canRiteSeeking = code === "02028" && asset.uses > 0;
+  const canDuke = code === "02014" && !asset.exhausted;
+  const abomEnemy = enemiesHere.find((e) => hasTrait(e.card.traits, "Abomination"));
+  const canEsoteric = code === "02254" && Boolean(abomEnemy);
+  const canStrangeSolution = code === "02021";
+  const canClarity = code === "02030" && asset.uses > 0;
+  const canNecroOlaus = code === "02140";
+  const canFireExtinguisher = code === "02114" && enemiesHereCount > 0;
 
   const canFastBeatCop0 = code === "01018" && enemiesHereCount > 0;
   const canFastBeatCop2 = code === "01028" && !asset.exhausted && enemiesHereCount > 0;
@@ -731,6 +764,12 @@ function AssetCardChip({
   const canFastArcaneInit = code === "01063" && !asset.exhausted;
   const canFastStrayCat = code === "01076" && enemiesHereCount > 0;
   const canFastPoliceBadge = code === "01027" && state.phase === "investigation";
+  const canFastDanielaWrench = code === "12002" && !asset.exhausted && enemiesHereCount > 0;
+  const hasEngagedEnemy = state.enemies.some((e) => e.engagedWith === inv.id);
+  const canFastPathfinder = code === "02108" && !asset.exhausted && !hasEngagedEnemy;
+  const canFastSmokingPipe = code === "02116" && !asset.exhausted && asset.uses > 0;
+  const canFastPainkillers = code === "02117" && !asset.exhausted && asset.uses > 0;
+  const canFastPowder = code === "02219" && asset.clues > 0 && enemiesHere.some((e) => e.card.canonicalCode === "02255" && e.exhausted);
 
   return (
     <div className="flex w-24 shrink-0 flex-col gap-1 sm:w-28">
@@ -805,6 +844,56 @@ function AssetCardChip({
                 → Disc +2/+1
               </button>
             )}
+            {code === "05118" && asset.uses > 0 && (
+              <button
+                onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, abilityIndex: 1, targetId: firstEnemyUid })}
+                className="rounded border border-purple-400/60 bg-[#4b2163] px-1 py-0.5 font-display text-[8px] font-bold uppercase text-purple-100"
+              >
+                → Chg +1/+1
+              </button>
+            )}
+          </>
+        )}
+        {canTriggerAction && canDuke && (
+          <>
+            <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, abilityIndex: 0 })} className="rounded border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] py-0.5 font-display text-[9px] font-bold uppercase text-[#140e07]">
+              → Duke Inv
+            </button>
+            {enemiesHereCount > 0 && (
+              <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, abilityIndex: 1, targetId: firstEnemyUid })} className="rounded border border-rose-400/60 bg-gradient-to-b from-[#7f1d27] to-[#440c12] py-0.5 font-display text-[9px] font-bold uppercase text-rose-100">
+                → Duke Fight
+              </button>
+            )}
+          </>
+        )}
+        {canTriggerAction && canEsoteric && abomEnemy && (
+          <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, targetId: abomEnemy.uid })} className="rounded border border-purple-400/60 bg-[#4b2163] py-0.5 font-display text-[9px] font-bold uppercase text-purple-100">
+            → Blast Abom
+          </button>
+        )}
+        {canTriggerAction && canStrangeSolution && (
+          <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-[#d6ae55]/70 bg-[#5c4215] py-0.5 font-display text-[9px] font-bold uppercase text-[#fff1cf]">
+            → Identify (I4)
+          </button>
+        )}
+        {canTriggerAction && canClarity && (
+          <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-sky-400/60 bg-[#1b4a78] py-0.5 font-display text-[9px] font-bold uppercase text-sky-100">
+            → Heal 1 Hor
+          </button>
+        )}
+        {canTriggerAction && canNecroOlaus && (
+          <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-[#d6ae55]/70 bg-[#5c4215] py-0.5 font-display text-[9px] font-bold uppercase text-[#fff1cf]">
+            → +2 Res
+          </button>
+        )}
+        {canTriggerAction && canFireExtinguisher && (
+          <>
+            <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, abilityIndex: 0, targetId: firstEnemyUid })} className="rounded border border-rose-400/60 bg-gradient-to-b from-[#7f1d27] to-[#440c12] py-0.5 font-display text-[9px] font-bold uppercase text-rose-100">
+              → Fight
+            </button>
+            <button onClick={() => dispatch({ type: "ACTION_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid, abilityIndex: 1 })} className="rounded border border-amber-400/60 bg-[#5c3d12] py-0.5 font-display text-[9px] font-bold uppercase text-amber-100">
+              → Exile Evade
+            </button>
           </>
         )}
         {canTriggerAction && canFlashlight && (
@@ -885,6 +974,31 @@ function AssetCardChip({
         {!state.pendingPrompt && canFastPoliceBadge && (
           <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-sky-400/50 bg-[#1b4a78] py-0.5 font-display text-[9px] font-bold uppercase text-sky-100">
             ⚡ +2 Actions
+          </button>
+        )}
+        {!state.pendingPrompt && canFastDanielaWrench && (
+          <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-rose-400/55 bg-[#5c121b] py-0.5 font-display text-[9px] font-bold uppercase text-rose-100">
+            ⚡ Goad Attack
+          </button>
+        )}
+        {!state.pendingPrompt && canFastPathfinder && (
+          <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-emerald-400/50 bg-[#175c43] py-0.5 font-display text-[9px] font-bold uppercase text-emerald-100">
+            ⚡ Move
+          </button>
+        )}
+        {!state.pendingPrompt && canFastSmokingPipe && (
+          <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-amber-400/50 bg-[#5c3d12] py-0.5 font-display text-[9px] font-bold uppercase text-amber-100">
+            ⚡ +1D / −1H
+          </button>
+        )}
+        {!state.pendingPrompt && canFastPainkillers && (
+          <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-sky-400/50 bg-[#1b4a78] py-0.5 font-display text-[9px] font-bold uppercase text-sky-100">
+            ⚡ +1H / −1D
+          </button>
+        )}
+        {!state.pendingPrompt && canFastPowder && (
+          <button onClick={() => dispatch({ type: "FAST_ACTIVATE_ASSET", investigatorId: inv.id, assetUid: asset.uid })} className="rounded border border-cyan-400/55 bg-[#0d3340] py-0.5 font-display text-[9px] font-bold uppercase text-cyan-100">
+            ⚡ Lure Brood
           </button>
         )}
       </div>

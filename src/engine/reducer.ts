@@ -52,10 +52,15 @@ import {
   eliminateInvestigator,
   enterFailReactionOrResolve,
   enterTokenOrFailReaction,
+  exileCard,
   handlePostDamageTriggers,
+  millPlayerDeck,
+  moveEnemyOneStep,
   moveInvestigatorToLocation,
+  onEnemyEngagedInvestigator,
   placeAssetIntoPlay,
   placeDoomOnAgenda,
+  putLocationIntoPlay,
   queueDamageAssignment,
   recalcSkillTest,
   resolveRandomBasicWeaknessForDeck,
@@ -84,7 +89,35 @@ import {
 import { buildResolutionPrompt, finalizeMulliganForInvestigator, setupScenarioBoard } from "./campaign";
 import { drawTokenFromBag, evaluateChaosToken, formatToken, isSymbolToken } from "./chaosBag";
 import { parseCardFeatures } from "./genericCardParser";
-import { CORE_CARDS_BY_CODE, getCoreCard } from "@/data/notzData";
+import { ALL_BUNDLED_CARDS_BY_CODE, getBundledCard, getCardXpCost } from "@/data/cardRegistry";
+import {
+  DwlHooks,
+  discardUntilLocationAndEnter,
+  removeExtradimensionalLocation,
+  spawnOrMoveHuntingHorror,
+} from "./dwlScenarios";
+
+function reducerDwlHooks(): DwlHooks {
+  return {
+    discardEncounterCard,
+    drawEncounterCard,
+    spawnEnemyFromCard,
+    queueDamageAssignment,
+    startSkillTest: startSkillTest as DwlHooks["startSkillTest"],
+    moveInvestigatorToLocation,
+    placeDoomOnAgenda,
+    putLocationIntoPlay,
+    discardRandomFromHand,
+    millPlayerDeck,
+    presentEncounterDraw: () => {},
+    moveEnemyOneStep,
+    executeEnemyAttack,
+    defeatEnemy,
+    discoverClues,
+    drawPlayerCard,
+    buildResolutionPrompt,
+  };
+}
 
 const AOO_EXEMPT_ACTIONS = new Set([
   "ACTION_FIGHT",
@@ -252,7 +285,29 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         addLog(state, "system", `${loc.card.name} is locked by Locked Door and cannot be investigated!`);
         return state;
       }
-      inv.actionsRemaining -= 1;
+      if (loc.id === "02174") {
+        addLog(state, "system", "Parlor Car cannot be investigated (spend 3 resources via location action).");
+        return state;
+      }
+      if (loc.id === "02130" && inv.resources <= 4) {
+        addLog(state, "system", "Administration Office requires 5+ resources to investigate.");
+        return state;
+      }
+      if (loc.id === "02131" && inv.hand.length <= 4) {
+        addLog(state, "system", "Administration Office requires 5+ cards in hand to investigate.");
+        return state;
+      }
+      if (loc.id === "02137" && state.enemies.some((e) => e.card.canonicalCode === "02141" && e.locationId === loc.id)) {
+        addLog(state, "system", "Restricted Hall cannot be investigated while Hunting Horror is here.");
+        return state;
+      }
+      const extraCost = loc.id === "02050" ? 1 : 0; // Orne Library costs +1 action
+      if (inv.actionsRemaining < 1 + extraCost) {
+        addLog(state, "system", `${loc.card.name} requires ${1 + extraCost} actions to investigate.`);
+        return state;
+      }
+      inv.actionsRemaining -= 1 + extraCost;
+      state.actionsCompletedThisPhase = (state.actionsCompletedThisPhase ?? 0) + 1 + extraCost;
       performWithAoO(state, inv, action, () => {
         initiateInvestigate(state, inv, loc.id, { flashlight: false });
       });
@@ -262,7 +317,7 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
     case "ACTION_MOVE": {
       if (!canTakeStandardAction(state, action.investigatorId)) return state;
       const inv = getInvestigator(state, action.investigatorId);
-      const targets = getMoveTargets(state, inv.locationId);
+      const targets = getMoveTargets(state, inv.locationId, inv);
       if (!targets.some((t) => t.id === action.targetLocationId)) return state;
 
       // Frozen in Fear (01164): first Move/Fight/Evade each round costs 1 extra action
@@ -272,9 +327,33 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         return state;
       }
       inv.actionsRemaining -= 1 + extraCost;
+      state.actionsCompletedThisPhase = (state.actionsCompletedThisPhase ?? 0) + 1 + extraCost;
       if (extraCost > 0) inv.frozenInFearUsedThisRound = true;
 
       performWithAoO(state, inv, action, () => {
+        // Arcane Barrier (02102) on source or target location
+        const srcLoc = getLocation(state, inv.locationId);
+        const destLoc = getLocation(state, action.targetLocationId);
+        const barrier =
+          srcLoc?.attachments.find((a) => a.card.canonicalCode === "02102") ??
+          destLoc?.attachments.find((a) => a.card.canonicalCode === "02102");
+        if (barrier) {
+          startSkillTest(state, {
+            investigatorId: inv.id,
+            skill: "willpower",
+            difficulty: 4,
+            difficultyLabel: "Arcane Barrier (Willpower 4)",
+            context: {
+              kind: "arcane_barrier",
+              locationId: srcLoc?.attachments.includes(barrier) ? srcLoc.id : destLoc?.id,
+              treacheryUid: barrier.uid,
+              targetLocationId: action.targetLocationId,
+              sourceCard: barrier.card,
+              sourceName: "Arcane Barrier",
+            },
+          });
+          return;
+        }
         // Twisting Paths (01151): Forced - When moving out, test Intellect (3). Fail -> cancel move
         if (inv.locationId === "01151") {
           startSkillTest(state, {
@@ -309,7 +388,12 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
     case "ACTION_RESOURCE": {
       if (!canTakeStandardAction(state, action.investigatorId)) return state;
       const inv = getInvestigator(state, action.investigatorId);
+      if (inv.locationId === "02126" || inv.locationId === "02206") {
+        addLog(state, "system", "You cannot gain resources at this location.");
+        return state;
+      }
       inv.actionsRemaining -= 1;
+      state.actionsCompletedThisPhase = (state.actionsCompletedThisPhase ?? 0) + 1;
       performWithAoO(state, inv, action, () => {
         inv.resources += 1;
         addLog(state, "action", `${inv.name} gains 1 resource (${inv.resources}).`, inv.id);
@@ -326,6 +410,7 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       performWithAoO(state, inv, action, () => {
         enemy.engagedWith = inv.id;
         addLog(state, "action", `${inv.name} engages ${enemy.card.name}.`, inv.id);
+        onEnemyEngagedInvestigator(state, inv, enemy);
         if (enemy.card.canonicalCode === "01181") {
           queueDamageAssignment(state, {
             investigatorId: inv.id,
@@ -471,13 +556,120 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
     case "ACTION_RESIGN": {
       if (!canTakeStandardAction(state, action.investigatorId)) return state;
       const inv = getInvestigator(state, action.investigatorId);
+      const locId = inv.locationId;
       const canResignHere =
-        (state.scenario.id === "torch" && inv.locationId === "01115" && getLocation(state, "01115")?.revealed) ||
+        (state.scenario.id === "torch" && locId === "01115" && getLocation(state, "01115")?.revealed) ||
         state.scenario.id === "arkham" ||
-        (state.scenario.id === "tentacles" && inv.locationId === "01149");
+        (state.scenario.id === "tentacles" && locId === "01149") ||
+        locId === "02048" || // Miskatonic Quad
+        locId === "02070" || // La Bella Luna
+        locId === "02077" || // Back Alley
+        locId === "02126" || // Museum Entrance
+        locId === "02201" || // Village Commons
+        locId === "02242" || // Dunwich Village
+        locId === "02243" || // Dunwich Village
+        locId === "02282" || // Base of the Hill
+        (locId === "02322" && inv.clues >= 2); // Tear Through Time
       if (!canResignHere) return state;
+      if (locId === "02322") inv.clues -= 2;
       inv.actionsRemaining -= 1;
       eliminateInvestigator(state, inv, "resigned");
+      if (state.pendingPrompt?.type === "resolution" && (state.scenario.id === "the_house_always_wins" || state.scenario.id === "lost_in_time_and_space")) {
+        if (state.scenario.id === "the_house_always_wins") {
+          const hasMorgan = state.investigators.some((i) => i.assets.some((a) => a.card.canonicalCode === "02080"));
+          const hasPeter = state.investigators.some((i) => i.assets.some((a) => a.card.canonicalCode === "02079"));
+          state.pendingPrompt = buildResolutionPrompt(state, hasMorgan ? "R2" : hasPeter ? "R3" : "R1");
+        } else if (state.scenario.id === "lost_in_time_and_space") {
+          state.pendingPrompt = buildResolutionPrompt(state, "R1");
+        }
+      }
+      return state;
+    }
+
+    case "ACTION_ACTIVATE_ACT": {
+      if (!canTakeStandardAction(state, action.investigatorId)) return state;
+      const inv = getInvestigator(state, action.investigatorId);
+      const act = getCurrentAct(state);
+      if (!act) return state;
+      const aCode = act.canonicalCode || act.code;
+      if (aCode === "02046" && inv.clues >= 1) {
+        // Extracurricular Act 2: spend 1 clue -> discard top 5 encounter cards
+        inv.actionsRemaining -= 1;
+        inv.clues -= 1;
+        const discarded: CardInstance[] = [];
+        for (let i = 0; i < 5 && state.scenario.encounterDeck.length > 0; i++) {
+          const top = state.scenario.encounterDeck.shift()!;
+          discardEncounterCard(state, top);
+          discarded.push(top);
+          if (top.card.canonicalCode === "02060") {
+            const loc = getLocation(state, inv.locationId);
+            if (loc) loc.attachments.push(top);
+            addLog(state, "story", "\"Jazz\" Mulligan is uncovered! Parley him to advance Act 2!");
+          }
+        }
+        addLog(state, "action", `${inv.name} searches campus (discarded ${discarded.length} encounter cards).`, inv.id);
+      } else if (["02316", "02317", "02318", "02319"].includes(aCode)) {
+        inv.actionsRemaining -= 1;
+        discardUntilLocationAndEnter(state, inv, reducerDwlHooks(), false);
+      }
+      return state;
+    }
+
+    case "FAST_ACTIVATE_LOCATION": {
+      const inv = getInvestigator(state, action.investigatorId);
+      const loc = getLocation(state, action.locationId);
+      if (!loc || inv.locationId !== loc.id) return state;
+      // Blood on the Altar: draw card underneath when 0 clues at location
+      if (loc.underneathCard && loc.clues === 0 && !loc.usedThisGame) {
+        loc.usedThisGame = true;
+        const card = loc.underneathCard;
+        loc.underneathCard = undefined;
+        const uCode = card.card.canonicalCode || card.card.code;
+        if (uCode === "02215") {
+          inv.assets.push({ ...card, controllerId: inv.id });
+          addLog(state, "story", `${inv.name} uncovers Key to the Chamber at ${loc.card.name}!`, inv.id);
+        } else if (uCode === "02214") {
+          const hc = {
+            id: "02214",
+            card: card.card,
+            revealed: true,
+            clues: 0,
+            doom: 0,
+            shroudModifier: 0,
+            gridRow: 2,
+            gridCol: 3,
+            attachments: [],
+            usedThisGame: false,
+            usedThisTurn: false,
+            usedByInvIds: [],
+            dynamicConnections: [loc.id],
+          };
+          if (!loc.dynamicConnections) loc.dynamicConnections = [];
+          loc.dynamicConnections.push("02214");
+          state.locations.push(hc);
+          addLog(state, "story", `The Hidden Chamber is revealed beneath ${loc.card.name}!`);
+        } else {
+          resolveEncounterDraw(state, inv, card, { type: "none" });
+        }
+        return state;
+      }
+      // Key to the Chamber attach to Hidden Chamber
+      const keyIdx = inv.assets.findIndex((a) => a.card.canonicalCode === "02215");
+      const hc = getLocation(state, "02214");
+      if (keyIdx !== -1 && hc && (loc.dynamicConnections?.includes("02214") || hc.dynamicConnections?.includes(loc.id))) {
+        const [key] = inv.assets.splice(keyIdx, 1);
+        hc.attachments.push(key);
+        addLog(state, "story", `${inv.name} unlocks The Hidden Chamber with Key to the Chamber!`);
+        return state;
+      }
+      // Undimensioned locations: place 1 clue on a Brood of Yog-Sothoth
+      const brood = state.enemies.find((e) => e.card.canonicalCode === "02255" && (loc.id === "02242" || e.locationId === loc.id));
+      if (brood && inv.clues >= 1 && !loc.usedThisGame && ["02242", "02244", "02246", "02247", "02248", "02250", "02252", "02253"].includes(loc.id)) {
+        loc.usedThisGame = true;
+        inv.clues -= 1;
+        brood.clues = (brood.clues ?? 0) + 1;
+        addLog(state, "action", `${inv.name} lures 1 clue onto ${brood.card.name} (${brood.clues} clues on Brood)!`, inv.id);
+      }
       return state;
     }
 
@@ -515,7 +707,7 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         const litaCard =
           loc.attachments.find((a) => a.card.canonicalCode === "01117")?.card ??
           state.scenario.setAsideCards.find((c) => c.card.canonicalCode === "01117")?.card ??
-          getCoreCard("01117");
+          getBundledCard("01117");
         inv.actionsRemaining -= 1;
         startSkillTest(state, {
           investigatorId: inv.id,
@@ -685,6 +877,159 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         });
         return state;
       }
+      // Searching for Izzie (02011) attached to location
+      const izzie = loc.attachments.find((a) => a.card.canonicalCode === "02011");
+      if (izzie && inv.actionsRemaining >= 2) {
+        inv.actionsRemaining -= 2;
+        startSkillTest(state, {
+          investigatorId: inv.id,
+          skill: "intellect",
+          difficulty: getLocationShroud(loc),
+          difficultyLabel: `Searching for Izzie (${loc.card.name})`,
+          context: { kind: "searching_izzie", locationId: loc.id, treacheryUid: izzie.uid, sourceCard: izzie.card, sourceName: "Searching for Izzie" },
+        });
+        return state;
+      }
+      // Dunwich location actions
+      const storyAtLoc = loc.attachments.find((a) => ["02060", "02079", "02080", "02179"].includes(a.card.canonicalCode));
+      if (storyAtLoc) {
+        inv.actionsRemaining -= 1;
+        if (storyAtLoc.card.canonicalCode === "02179") {
+          loc.attachments = loc.attachments.filter((a) => a.uid !== storyAtLoc.uid);
+          inv.assets.push({ ...storyAtLoc, controllerId: inv.id });
+          addLog(state, "story", `${inv.name} takes control of Helpless Passenger!`);
+        } else if (storyAtLoc.card.canonicalCode === "02060") {
+          // Jazz Mulligan parley: Intellect (3)
+          startSkillTest(state, {
+            investigatorId: inv.id,
+            skill: "intellect",
+            difficulty: 3,
+            difficultyLabel: "Parley \"Jazz\" Mulligan (3)",
+            context: { kind: "parley_story", locationId: loc.id, sourceCard: storyAtLoc.card, sourceCardCode: "02060", sourceName: "\"Jazz\" Mulligan" },
+          });
+        } else {
+          // Dr. Francis Morgan (02080) or Peter Clover (02079): Willpower (3)
+          startSkillTest(state, {
+            investigatorId: inv.id,
+            skill: "willpower",
+            difficulty: 3,
+            difficultyLabel: `Parley ${storyAtLoc.card.name} (3)`,
+            context: { kind: "parley_story", locationId: loc.id, sourceCard: storyAtLoc.card, sourceCardCode: storyAtLoc.card.canonicalCode, sourceName: storyAtLoc.card.name },
+          });
+        }
+        return state;
+      }
+      if (loc.id === "02051" && inv.actionsRemaining >= 2) { // Student Union: heal 1 dmg & 1 hor
+        inv.actionsRemaining -= 2;
+        inv.damage = Math.max(0, inv.damage - 1);
+        inv.horror = Math.max(0, inv.horror - 1);
+        return state;
+      }
+      if (loc.id === "02052") { // Dormitories: spend 3*i clues -> R2
+        const needed = 3 * state.investigators.length;
+        if (spendGroupClues(state, needed, loc.id)) state.pendingPrompt = buildResolutionPrompt(state, "R2");
+        return state;
+      }
+      if (loc.id === "02054") { // Faculty Offices: spend 2*i clues -> R1
+        const needed = 2 * state.investigators.length;
+        if (spendGroupClues(state, needed, loc.id)) state.pendingPrompt = buildResolutionPrompt(state, "R1");
+        return state;
+      }
+      if (loc.id === "02071" && !loc.usedThisGame) { // Clover Club Lounge: discard Ally -> +2 clues
+        const allyIdx = inv.hand.findIndex((c) => hasTrait(c.card.traits, "Ally"));
+        if (allyIdx !== -1) {
+          inv.actionsRemaining -= 1;
+          loc.usedThisGame = true;
+          inv.discard.push(inv.hand.splice(allyIdx, 1)[0]);
+          inv.clues += 2;
+        }
+        return state;
+      }
+      if (loc.id === "02072" && !loc.usedThisGame && inv.resources >= 2) { // Clover Club Bar
+        inv.actionsRemaining -= 1;
+        loc.usedThisGame = true;
+        inv.resources -= 2;
+        inv.clues += 2;
+        inv.hadDrink = true;
+        drawPlayerCard(state, inv, { source: "Clover Club Bar" });
+        drawPlayerCard(state, inv, { source: "Clover Club Bar" });
+        return state;
+      }
+      if (loc.id === "02073" && !loc.usedThisGame && inv.resources >= 2) { // Clover Club Cardroom
+        inv.actionsRemaining -= 1;
+        loc.usedThisGame = true;
+        inv.resources -= 2;
+        const tok = drawTokenFromBag(state);
+        if (tok === "elder_sign") { inv.clues += 2; inv.resources += 2; }
+        else if (tok === "0" || tok === "-2" || tok === "-4" || tok === "-6" || tok === "-8") { inv.clues += 2; }
+        return state;
+      }
+      if (loc.id === "02126" && state.scenario.actIndex === 0) { // Museum Entrance: break door Combat (5)
+        inv.actionsRemaining -= 1;
+        startSkillTest(state, {
+          investigatorId: inv.id,
+          skill: "combat",
+          difficulty: 5,
+          difficultyLabel: "Break Down Museum Door (Combat 5)",
+          context: { kind: "museum_door", locationId: loc.id, sourceName: "Museum Entrance" },
+        });
+        return state;
+      }
+      if (loc.id === "02127" && (state.scenario.exhibitDeck?.length ?? 0) > 0) { // Museum Halls: draw exhibit
+        const needed = state.investigators.length;
+        if (spendGroupClues(state, needed, loc.id)) {
+          inv.actionsRemaining -= 1;
+          const nextEx = state.scenario.exhibitDeck!.shift()!;
+          state.locations.push(nextEx);
+          addLog(state, "story", `${inv.name} unlocks a new Exhibit Hall!`);
+        }
+        return state;
+      }
+      if (loc.id === "02172" && !state.campaignLog.flags.stoleLuggage) { // Sleeping Car
+        inv.actionsRemaining -= 1;
+        inv.resources += 3;
+        state.campaignLog.flags.stoleLuggage = true;
+        return state;
+      }
+      if (loc.id === "02174" && inv.resources >= 3 && loc.clues > 0) { // Parlor Car
+        inv.actionsRemaining -= 1;
+        inv.resources -= 3;
+        discoverClues(state, inv, loc.id, 1);
+        return state;
+      }
+      if (loc.id === "02207" && inv.resources >= 1) { // Osborn's General Store
+        inv.actionsRemaining -= 1;
+        inv.resources -= 1;
+        const itemIdx = inv.deck.slice(0, 3).findIndex((c) => hasTrait(c.card.traits, "Item"));
+        if (itemIdx !== -1) inv.hand.push(inv.deck.splice(itemIdx, 1)[0]);
+        inv.deck = shuffle(state, inv.deck);
+        return state;
+      }
+      if (loc.id === "02209" && inv.hand.length > 0) { // Congregational Church
+        inv.actionsRemaining -= 1;
+        inv.discard.push(inv.hand.pop()!);
+        inv.resources += 2;
+        return state;
+      }
+      if (loc.id === "02282" && (state.scenario.divergingPathsSetAside?.length ?? 0) > 0) { // Base of the Hill
+        inv.actionsRemaining -= 1;
+        const p = state.scenario.divergingPathsSetAside!.shift()!;
+        state.locations.push(p);
+        addLog(state, "story", `${inv.name} uncovers ${p.card.name}!`);
+        return state;
+      }
+      if (loc.id === "02283" && (state.scenario.alteredPathsSetAside?.length ?? 0) > 0) { // Ascending Path
+        inv.actionsRemaining -= 1;
+        const p = state.scenario.alteredPathsSetAside!.shift()!;
+        state.locations.push(p);
+        addLog(state, "story", `${inv.name} uncovers ${p.card.name}!`);
+        return state;
+      }
+      if (loc.id === "02287" && loc.doom > 0) { // Destroyed Path
+        inv.actionsRemaining -= 1;
+        loc.doom -= 1;
+        return state;
+      }
       return state;
     }
 
@@ -725,8 +1070,15 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         });
         return state;
       }
-      if (code === "01098" || code === "01099" || code === "01100") {
-        // Haunted / Psychosis / Hypochondria: [action][action]: Discard
+      if (
+        code === "01098" ||
+        code === "01099" ||
+        code === "01100" ||
+        code === "02015" ||
+        code === "02038" ||
+        code === "02039"
+      ) {
+        // Haunted / Psychosis / Hypochondria / Wracked by Nightmares / Internal Injury / Chronophobia: [action][action]: Discard
         if (inv.actionsRemaining < 2) {
           addLog(state, "system", `Need 2 actions to discard ${tr.card.name}.`);
           return state;
@@ -853,6 +1205,25 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         inv.actionsRemaining += 1;
         inv.skidsUsedThisTurn = true;
         addLog(state, "action", `"Skids" O'Toole spends 2 resources for +1 action! (${inv.actionsRemaining} left)`, inv.id);
+      } else if (
+        inv.card.canonicalCode === "02005" &&
+        !isInvestigatorTextBlank(state, inv) &&
+        !inv.peteUsedThisRound &&
+        inv.hand.length > 0 &&
+        inv.assets.some((a) => a.exhausted)
+      ) {
+        // "Ashcan" Pete: discard 1 card from hand -> ready an asset you control (once/round)
+        const target =
+          (action.assetUid && inv.assets.find((a) => a.uid === action.assetUid && a.exhausted)) ||
+          inv.assets.find((a) => a.card.canonicalCode === "02014" && a.exhausted) ||
+          inv.assets.find((a) => a.exhausted);
+        if (target) {
+          inv.peteUsedThisRound = true;
+          const disc = inv.hand.pop()!;
+          inv.discard.push(disc);
+          target.exhausted = false;
+          addLog(state, "action", `"Ashcan" Pete discards ${disc.card.name} to ready ${target.card.name}!`, inv.id);
+        }
       }
       return state;
     }
@@ -936,11 +1307,18 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       if (card.card.subtype_code === "weakness" || card.card.subtype_code === "basicweakness") return state;
       // Opportunist (01053): commit only to a test you are performing
       if (card.card.canonicalCode === "01053" && owner.id !== performing.id) return state;
-      // Max 1 committed per skill test (Guts/Perception/Overpower/Manual Dexterity/Unexpected Courage)
-      const isMax1 = ["01089", "01090", "01091", "01092", "01093"].includes(card.card.canonicalCode);
+      // Max 1 committed per skill test (Core skills + Dunwich Take Heart/Double or Nothing)
+      const isMax1 = ["01089", "01090", "01091", "01092", "01093", "04201", "02026"].includes(card.card.canonicalCode);
       if (isMax1 && test.committedCards.some((c) => c.card.canonicalCode === card.card.canonicalCode)) {
         addLog(state, "system", `Max 1 ${card.card.name} committed per skill test.`);
         return state;
+      }
+      if (card.card.canonicalCode === "06111") {
+        test.context.daringActive = true;
+      }
+      if (card.card.canonicalCode === "02026") {
+        test.difficulty *= 2;
+        test.context.doubleOrNothing = true;
       }
 
       owner.hand.splice(hIdx, 1);
@@ -1045,20 +1423,40 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         (code === "01049" && (action.skill === "combat" || action.skill === "agility")) || // Hard Knocks
         (code === "01062" && (action.skill === "willpower" || action.skill === "intellect")) || // Arcane Studies
         (code === "01077" && (action.skill === "willpower" || action.skill === "agility")) || // Dig Deep
-        (code === "02109" && (action.skill === "willpower" || action.skill === "intellect")) || // Higher Education
-        (code === "02111" && (action.skill === "intellect" || action.skill === "agility")) || // Streetwise
+        (code === "02185" && (action.skill === "intellect" || action.skill === "combat")) || // Keen Eye
+        (code === "02187" && (action.skill === "willpower" || action.skill === "intellect")) || // Higher Education
+        (code === "02189" && (action.skill === "intellect" || action.skill === "agility")) || // Streetwise
+        (code === "02191" && (action.skill === "willpower" || action.skill === "combat")) || // Blood Pact
+        (code === "02193" && (action.skill === "combat" || action.skill === "agility")) || // Scrapper
+        (code === "02032" && action.skill === "combat" && test.context.sourceCardCode === "02032") || // Fire Axe
+        (code === "03009" && !inv.sophieFlipped) || // Sophie
         parseCardFeatures(asset.card).fastSkillPumps.some((p) => p.skill === action.skill);
       if (!legal) return state;
 
-      // Higher Education (02109) / Streetwise (02111) grant +2 for 1 resource (generic/scripted)
-      if (code === "02109" && (action.skill === "willpower" || action.skill === "intellect")) {
+      if (code === "03009") {
+        inv.damage += 1;
+        test.fastPumpBonus += 2;
+        if (inv.damage >= 5) inv.sophieFlipped = true;
+        checkInvestigatorDefeat(state, inv);
+      } else if (code === "02191") {
+        asset.doom += 1;
+        test.fastPumpBonus += 3;
+      } else if (code === "02032") {
+        inv.resources -= 1;
+        test.fastPumpBonus += 2;
+        test.context.fireAxePumps = (test.context.fireAxePumps ?? 0) + 1;
+      } else if (code === "02187") {
         if (inv.hand.length < 5) return state;
         inv.resources -= 1;
         test.fastPumpBonus += 2;
-      } else if (code === "02111" && (action.skill === "intellect" || action.skill === "agility")) {
+      } else if (code === "02189") {
         if (inv.resources < 2) return state;
         inv.resources -= 2;
         test.fastPumpBonus += 3;
+      } else if (code === "02185") {
+        if (inv.resources < 2) return state;
+        inv.resources -= 2;
+        test.fastPumpBonus += 1;
       } else {
         inv.resources -= 1;
         test.fastPumpBonus += 1;
@@ -1122,6 +1520,48 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
           recalcSkillTest(state, test);
           addLog(state, "chaos", `${inv.name} plays Sure Gamble! Negative modifier flipped positive!`, inv.id);
           enterFailReactionOrResolve(state, test);
+          return state;
+        }
+      }
+      if (action.choice === "stroke_of_luck") {
+        const idx = test.committedCards.findIndex((c) => c.card.canonicalCode === "02271");
+        if (idx !== -1) {
+          const [sol] = test.committedCards.splice(idx, 1);
+          exileCard(state, inv, sol.card.code, sol.card.name);
+          test.autoFail = false;
+          test.autoSucceed = true;
+          test.succeeded = true;
+          test.stage = "resolved";
+          addLog(state, "chaos", `${inv.name} exiles Stroke of Luck to automatically succeed!`, inv.id);
+          return state;
+        }
+      }
+      if (action.choice === "rex_elder_fail" && inv.card.canonicalCode === "02002" && test.revealedTokens.includes("elder_sign")) {
+        test.autoFail = true;
+        test.succeeded = false;
+        test.stage = "resolved";
+        for (let i = 0; i < 3; i++) drawPlayerCard(state, inv, { source: "Rex Elder Sign" });
+        addLog(state, "chaos", "Rex Murphy chooses to fail on Elder Sign and draws 3 cards!", inv.id);
+        return state;
+      }
+      if (action.choice === "cheat_act1" && state.scenario.id === "the_house_always_wins" && !state.scenario.cheatedThisRound) {
+        state.scenario.cheated = true;
+        state.scenario.cheatedThisRound = true;
+        state.campaignLog.flags.cheatedAtCloverClub = true;
+        test.revealedTokens.pop();
+        test.revealedTokens.push("+1");
+        test.autoFail = false;
+        recalcSkillTest(state, test);
+        addLog(state, "chaos", "Cheated at the Clover Club! Chaos token treated as [+1].", inv.id);
+        enterFailReactionOrResolve(state, test);
+        return state;
+      }
+      if (action.choice === "jim_trumpet" && test.revealedTokens.includes("skull")) {
+        const trumpet = inv.assets.find((a) => a.card.canonicalCode === "02012" && !a.exhausted);
+        if (trumpet) {
+          trumpet.exhausted = true;
+          inv.horror = Math.max(0, inv.horror - 1);
+          addLog(state, "action", "Jim's Trumpet heals 1 horror!", inv.id);
           return state;
         }
       }
@@ -1252,6 +1692,9 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       if (!state.pendingPrompt) {
         resumeContinuation(state, a.continuation);
       }
+      if (!state.pendingPrompt && state.promptQueue.length > 0) {
+        state.pendingPrompt = state.promptQueue.shift()!;
+      }
       return state;
     }
 
@@ -1357,27 +1800,38 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
       if (state.pendingPrompt?.type !== "resolution") return state;
       const res = state.pendingPrompt;
 
-      // Award Lita Chantler story asset if selected
+      // Award story assets (Lita + Dunwich storyAssetOffers)
       if (res.litaAvailable && action.addLitaToInvId) {
         const recipient = state.investigators.find((i) => i.id === action.addLitaToInvId);
         if (recipient && !recipient.deckCardCodes.includes("01117")) {
           recipient.deckCardCodes.push("01117");
-          recipient.cardsByCode["01117"] = getCoreCard("01117");
+          recipient.cardsByCode["01117"] = getBundledCard("01117");
           state.campaignLog.flags.litaOwnerInvId = recipient.id;
           addLog(state, "story", `${recipient.name} adds Lita Chantler to their deck!`);
         }
       }
+      if (res.storyAssetOffers && action.storyAssetAssignments) {
+        for (const offer of res.storyAssetOffers) {
+          const targetInvId = action.storyAssetAssignments[offer.code] || state.leadInvestigatorId;
+          const recipient = state.investigators.find((i) => i.id === targetInvId);
+          if (recipient && !recipient.deckCardCodes.includes(offer.code)) {
+            recipient.deckCardCodes.push(offer.code);
+            recipient.cardsByCode[offer.code] = getBundledCard(offer.code);
+            addLog(state, "story", `${recipient.name} adds ${offer.name} to their deck!`);
+          }
+        }
+      }
 
-      // Apply inter-scenario XP upgrades (enforcing deck_limit & swapping lower-XP copies of the same name)
+      // Apply inter-scenario XP upgrades (Core + Dunwich; Exceptional = 2x XP; enforce deck_limit)
       if (action.upgrades) {
         for (const upg of action.upgrades) {
           const targetInv = state.investigators.find((i) => i.id === upg.invId);
-          const card = CORE_CARDS_BY_CODE[upg.addCode];
+          const card = ALL_BUNDLED_CARDS_BY_CODE[upg.addCode];
           if (!targetInv || !card) continue;
           const deckLimit = card.deck_limit ?? 2;
           const existingCopies = targetInv.deckCardCodes.filter((c) => c === upg.addCode).length;
           if (existingCopies >= deckLimit) continue;
-          const cost = card.xp ?? 0;
+          const cost = getCardXpCost(card);
           if (targetInv.xp < cost) continue;
           targetInv.xp -= cost;
           let replacedName: string | null = null;
@@ -1385,17 +1839,17 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
             const rIdx = targetInv.deckCardCodes.indexOf(upg.removeCode);
             if (rIdx !== -1) {
               targetInv.deckCardCodes.splice(rIdx, 1);
-              replacedName = targetInv.cardsByCode[upg.removeCode]?.name ?? CORE_CARDS_BY_CODE[upg.removeCode]?.name ?? upg.removeCode;
+              replacedName = targetInv.cardsByCode[upg.removeCode]?.name ?? ALL_BUNDLED_CARDS_BY_CODE[upg.removeCode]?.name ?? upg.removeCode;
             }
           } else {
             const lowerIdx = targetInv.deckCardCodes.findIndex((code) => {
               if (code === upg.addCode) return false;
-              const existing = targetInv.cardsByCode[code] ?? CORE_CARDS_BY_CODE[code];
-              return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < cost);
+              const existing = targetInv.cardsByCode[code] ?? ALL_BUNDLED_CARDS_BY_CODE[code];
+              return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < (card.xp ?? 0));
             });
             if (lowerIdx !== -1) {
               const [removedCode] = targetInv.deckCardCodes.splice(lowerIdx, 1);
-              const existing = targetInv.cardsByCode[removedCode] ?? CORE_CARDS_BY_CODE[removedCode];
+              const existing = targetInv.cardsByCode[removedCode] ?? ALL_BUNDLED_CARDS_BY_CODE[removedCode];
               replacedName = `${existing?.name ?? removedCode} (${existing?.xp ?? 0})`;
             }
           }
@@ -1404,7 +1858,7 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
           addLog(
             state,
             "system",
-            `${targetInv.name} spends ${cost} XP to add ${card.name} (${cost})${replacedName ? `, replacing ${replacedName}` : ""}.`
+            `${targetInv.name} spends ${cost} XP to add ${card.name} (${card.xp ?? 0})${replacedName ? `, replacing ${replacedName}` : ""}.`
           );
         }
       }
@@ -1629,6 +2083,80 @@ function applyWeaponForFight(
       }
       break;
     }
+    case "12002": {
+      // Daniela's Wrench: +2 combat; +1 dmg if enemy attacked Daniela this round
+      bonus = 2;
+      baseDamage = enemy.attackedInvIdsThisRound?.includes(inv.id) ? 2 : 1;
+      break;
+    }
+    case "05118": {
+      // Enchanted Blade: +1 combat; empower (spend 1 charge) for +2 combat, +1 dmg
+      if (discardKnife && asset.uses > 0) {
+        asset.uses -= 1;
+        bonus = 2;
+        baseDamage = 2;
+      } else {
+        bonus = 1;
+        baseDamage = 1;
+      }
+      break;
+    }
+    case "02010": {
+      // Jenny's Twin .45s
+      if (asset.uses <= 0) return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      asset.uses -= 1;
+      bonus = 2;
+      baseDamage = 2;
+      break;
+    }
+    case "02014": {
+      // Duke (Fight): base Combat 4, +1 dmg
+      if (asset.exhausted) return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      asset.exhausted = true;
+      bonus = Math.max(0, 4 - getEffectiveSkill(state, inv, "combat"));
+      baseDamage = 2;
+      break;
+    }
+    case "02032": {
+      // Fire Axe: +1 dmg if 0 resources
+      baseDamage = inv.resources === 0 ? 2 : 1;
+      break;
+    }
+    case "02152": {
+      // Switchblade (2)
+      bonus = 2;
+      extraDamageOnMargin2 = true;
+      break;
+    }
+    case "02154":
+    case "02306": {
+      if (asset.uses <= 0) return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      asset.uses -= 1;
+      skill = "willpower";
+      bonus = sourceCardCode === "02306" ? 3 : 2;
+      baseDamage = sourceCardCode === "02306" ? 3 : 2;
+      shrivellingRisk = true;
+      break;
+    }
+    case "02254": {
+      // Esoteric Formula: uses Willpower, +2 per clue on Abomination
+      skill = "willpower";
+      bonus = 2 * (enemy.clues ?? 0);
+      break;
+    }
+    case "02301": {
+      if (asset.uses <= 0) return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      asset.uses -= 1;
+      bonus = 5;
+      baseDamage = 3;
+      break;
+    }
+    case "02304": {
+      if (asset.uses <= 0) return { ok: false, skill, bonus, baseDamage, extraDamageOnMargin2, marginDamage, shrivellingRisk, baseballBatRisk };
+      asset.uses -= 1;
+      baseDamage = 3;
+      break;
+    }
     default: {
       // Tier 2 Generic weapon
       const f = parseCardFeatures(asset.card);
@@ -1749,8 +2277,16 @@ function playCardResolved(
 
   if (cardInst.card.type_code === "asset") {
     const uses = getInitialUses(cardInst.card);
-    cardInst.uses = uses.uses;
-    cardInst.usesType = uses.usesType;
+    if (code === "02010") {
+      // Jenny's Twin .45s: X cost = resources spent = ammo
+      const spend = Math.min(inv.resources, 6);
+      inv.resources -= spend;
+      cardInst.uses = spend;
+      cardInst.usesType = "ammo";
+    } else {
+      cardInst.uses = uses.uses;
+      cardInst.usesType = uses.usesType;
+    }
     placeAssetIntoPlay(state, inv, cardInst);
     return;
   }
@@ -1942,17 +2478,68 @@ function playCardResolved(
       finishEventDiscard(inv, cardInst);
       break;
     }
+    case "02037": // Legacy Stand Together Lv0 alias
+    case "60118": // Stand Together (Ch2 Core)
+    case "02148": {
+      // Stand Together Lv3: gain 2 resources (and draw 2 cards if Lv3)
+      inv.resources += 2;
+      const ally = state.investigators.find((o) => o.id !== inv.id && !o.eliminated && o.locationId === inv.locationId);
+      if (ally) {
+        ally.resources += 2;
+        if (code === "02148") {
+          drawPlayerCard(state, ally, { source: "Stand Together (3)" });
+          drawPlayerCard(state, ally, { source: "Stand Together (3)" });
+        }
+      }
+      if (code === "02148") {
+        drawPlayerCard(state, inv, { source: "Stand Together (3)" });
+        drawPlayerCard(state, inv, { source: "Stand Together (3)" });
+      }
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "08020": { // Toe to Toe: enemy attacks you, then auto-succeed Fight for 2 dmg
+      const enemy = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId)[0];
+      if (enemy) {
+        executeEnemyAttack(state, enemy, inv, { type: "none" }, false);
+        dealDamageToEnemy(state, enemy.uid, 2, inv.id);
+      }
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "09028": { // Motivational Speech: play an Ally from hand reducing cost by 3
+      const allyIdx = inv.hand.findIndex((c) => c.card.type_code === "asset" && hasTrait(c.card.traits, "Ally"));
+      if (allyIdx !== -1) {
+        const [allyCard] = inv.hand.splice(allyIdx, 1);
+        const reduced = Math.max(0, (allyCard.card.cost ?? 0) - 3);
+        if (inv.resources >= reduced) {
+          inv.resources -= reduced;
+          const u = getInitialUses(allyCard.card);
+          allyCard.uses = u.uses;
+          allyCard.usesType = u.usesType;
+          placeAssetIntoPlay(state, inv, allyCard);
+        } else {
+          inv.hand.push(allyCard);
+        }
+      }
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "12023": // Right Tool for the Job (top 9 for Tool or Weapon)
+    case "02184": // Prepared for the Worst (top 9 for Weapon)
     case "02020": {
-      // Prepared for the Worst: search top 9 for Weapon
-      const w = inv.deck.slice(0, 9).filter((c) => hasTrait(c.card.traits, "Weapon"));
-      if (w.length > 0) {
+      const wantTool = code === "12023";
+      const matches = inv.deck.slice(0, 9).filter(
+        (c) => hasTrait(c.card.traits, "Weapon") || (wantTool && hasTrait(c.card.traits, "Tool"))
+      );
+      if (matches.length > 0) {
         state.pendingPrompt = {
           type: "choose_cards",
           id: allocUid(state, "srch"),
           investigatorId: inv.id,
-          title: "Prepared for the Worst",
-          body: "Choose a Weapon from the top 9 cards of your deck.",
-          cards: w.map((c) => ({ uid: c.uid, card: c.card })),
+          title: cardInst.card.name,
+          body: `Choose a ${wantTool ? "Tool or Weapon" : "Weapon"} from the top 9 cards of your deck.`,
+          cards: matches.map((c) => ({ uid: c.uid, card: c.card })),
           minSelect: 0,
           maxSelect: 1,
           purpose: "search_pick",
@@ -1964,15 +2551,89 @@ function playCardResolved(
       finishEventDiscard(inv, cardInst);
       break;
     }
-    case "02037": // Stand Together Lv0
-    case "02148": {
-      // Stand Together Lv3: gain 2 resources (and draw 2 cards if Lv3)
-      inv.resources += 2;
-      const ally = state.investigators.find((o) => o.id !== inv.id && !o.eliminated && o.locationId === inv.locationId);
-      if (ally) ally.resources += 2;
-      if (code === "02148") {
-        drawPlayerCard(state, inv, { source: "Stand Together (3)" });
-        drawPlayerCard(state, inv, { source: "Stand Together (3)" });
+    case "02008": { // Search for the Truth (Rex): draw X clues (max 5)
+      const count = Math.min(5, inv.clues);
+      for (let i = 0; i < count; i++) drawPlayerCard(state, inv, { source: "Search for the Truth" });
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02017": // Taunt (0)
+    case "02019": { // Taunt (2)
+      let count = 0;
+      for (const e of getEnemiesAtLocation(state, inv.locationId)) {
+        if (e.engagedWith !== inv.id && !isMassive(e)) {
+          e.engagedWith = inv.id;
+          onEnemyEngagedInvestigator(state, inv, e);
+          count += 1;
+        }
+      }
+      if (code === "02019") {
+        for (let i = 0; i < count; i++) drawPlayerCard(state, inv, { source: "Taunt (2)" });
+      }
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02111": { // Delve Too Deep: each inv draws encounter card, add to Victory Display
+      for (const i of getActiveInvestigators(state)) {
+        const enc = drawEncounterCard(state);
+        if (enc) resolveEncounterDraw(state, i, enc, { type: "none" });
+      }
+      state.scenario.victoryDisplay.push({ code: cardInst.card.code, name: cardInst.card.name, victory: 1, type_code: "event", card: cardInst.card });
+      addLog(state, "story", "Delve Too Deep added to the Victory Display (Victory 1)!");
+      break;
+    }
+    case "02186": { // Preposterous Sketches
+      for (let i = 0; i < 3; i++) drawPlayerCard(state, inv, { source: "Preposterous Sketches" });
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02194": { // Emergency Cache (2)
+      inv.resources += 3;
+      drawPlayerCard(state, inv, { source: "Emergency Cache (2)" });
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02266": { // Ace in the Hole
+      inv.actionsRemaining += 3;
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02267": { // Moonlight Ritual: remove all doom from 1 card you control
+      for (const a of inv.assets) {
+        if (a.doom > 0) {
+          a.doom = 0;
+          break;
+        }
+      }
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02273": { // Moment of Respite
+      inv.horror = Math.max(0, inv.horror - 3);
+      drawPlayerCard(state, inv, { source: "Moment of Respite" });
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02151": { // "I'm outta here!"
+      eliminateInvestigator(state, inv, "resigned");
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02105": { // Emergency Aid
+      inv.damage = Math.max(0, inv.damage - 2);
+      finishEventDiscard(inv, cardInst);
+      break;
+    }
+    case "02107": { // "I've got a plan!"
+      const enemy = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId)[0];
+      if (enemy) {
+        startSkillTest(state, {
+          investigatorId: inv.id,
+          skill: "intellect",
+          difficulty: getEnemyFight(state, enemy),
+          difficultyLabel: `"I've got a plan!" vs ${enemy.card.name}`,
+          context: { kind: "fight", enemyUid: enemy.uid, baseDamage: 1 + Math.min(3, inv.clues), sourceName: "\"I've got a plan!\"" },
+        });
       }
       finishEventDiscard(inv, cardInst);
       break;
@@ -2032,14 +2693,23 @@ function activateAssetAction(
     case "01047": // .41 Derringer
     case "01060": // Shrivelling
     case "01074": // Baseball Bat
+    case "12002": // Daniela's Wrench
+    case "05118": // Enchanted Blade
+    case "02010": // Jenny's Twin .45s
+    case "02032": // Fire Axe
+    case "02152": // Switchblade (2)
+    case "02154": // Shrivelling (3)
+    case "02301": // Lightning Gun
+    case "02304": // Chicago Typewriter
+    case "02306": // Shrivelling (5)
     case "01086": {
-      // Knife (abilityIndex 1 => discard for +2/+1)
+      // Knife / Enchanted Blade (abilityIndex 1 => discard/empower)
       const target = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId)[0];
       if (!target) {
         inv.actionsRemaining += 1;
         return;
       }
-      initiateFight(state, inv, target, asset.uid, code === "01086" && abilityIndex === 1);
+      initiateFight(state, inv, target, asset.uid, (code === "01086" || code === "05118") && abilityIndex === 1);
       return;
     }
     case "01019": {
@@ -2182,6 +2852,62 @@ function activateAssetAction(
       initiateInvestigate(state, inv, inv.locationId, { skillOverride: "willpower" });
       return;
     }
+    case "02014": {
+      // Duke (abilityIndex 0 = Investigate base 4, 1 = Fight base 4 +1 dmg)
+      if (asset.exhausted) { inv.actionsRemaining += 1; return; }
+      asset.exhausted = true;
+      if (abilityIndex === 1) {
+        const target = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId)[0];
+        if (!target) { asset.exhausted = false; inv.actionsRemaining += 1; return; }
+        initiateFight(state, inv, target, asset.uid);
+      } else {
+        const bonus = Math.max(0, 4 - getEffectiveSkill(state, inv, "intellect", { investigating: true }));
+        initiateInvestigate(state, inv, inv.locationId, { extraBonus: bonus });
+      }
+      return;
+    }
+    case "02021": { // Strange Solution (Unidentified)
+      startSkillTest(state, {
+        investigatorId: inv.id,
+        skill: "intellect",
+        difficulty: 4,
+        difficultyLabel: "Identify Strange Solution (Intellect 4)",
+        context: { kind: "strange_solution", cardUid: asset.uid, sourceCard: asset.card, sourceName: "Strange Solution" },
+      });
+      return;
+    }
+    case "02254": { // Esoteric Formula
+      const target = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId).find((e) => hasTrait(e.card.traits, "Abomination"));
+      if (!target) { inv.actionsRemaining += 1; return; }
+      initiateFight(state, inv, target, asset.uid);
+      return;
+    }
+    case "02030": { // Clarity of Mind
+      if (asset.uses <= 0) { inv.actionsRemaining += 1; return; }
+      asset.uses -= 1;
+      inv.horror = Math.max(0, inv.horror - 1);
+      return;
+    }
+    case "02114": { // Fire Extinguisher: index 0 Fight (+1 combat), index 1 Exile -> evade all
+      if (abilityIndex === 1) {
+        exileCard(state, inv, asset.card.code, asset.card.name);
+        inv.assets = inv.assets.filter((a) => a.uid !== asset.uid);
+        for (const e of getEnemiesAtLocation(state, inv.locationId)) {
+          e.exhausted = true;
+          e.engagedWith = null;
+        }
+        addLog(state, "action", `${inv.name} exiles Fire Extinguisher to evade all enemies!`, inv.id);
+      } else {
+        const target = (targetId && getEnemy(state, targetId)) || getEnemiesAtLocation(state, inv.locationId)[0];
+        if (!target) { inv.actionsRemaining += 1; return; }
+        initiateFight(state, inv, target, asset.uid);
+      }
+      return;
+    }
+    case "02140": { // The Necronomicon (Olaus Wormius)
+      inv.resources += 2;
+      return;
+    }
     default: {
       const f = parseCardFeatures(asset.card);
       if (f.uses && asset.uses > 0) asset.uses -= 1;
@@ -2283,6 +3009,43 @@ function activateAssetFast(
     target.engagedWith = null;
     addLog(state, "action", `${inv.name} discards Stray Cat to automatically evade ${target.card.name}!`, inv.id);
     if (target.card.canonicalCode === "01141") defeatEnemy(state, target.uid, inv.id);
+  } else if (code === "12002") {
+    // Daniela's Wrench [fast]: exhaust to engage enemy at location & have it immediately attack you
+    const target = getEnemiesAtLocation(state, inv.locationId)[0];
+    if (asset.exhausted || !target) return;
+    asset.exhausted = true;
+    if (!isMassive(target)) target.engagedWith = inv.id;
+    addLog(state, "combat", `Daniela's Wrench goads ${target.card.name} into attacking!`);
+    executeEnemyAttack(state, target, inv, { type: "none" }, false);
+  } else if (code === "02108") {
+    // Pathfinder [fast]: exhaust to move if unengaged
+    if (asset.exhausted || getEngagedEnemies(state, inv.id).length > 0) return;
+    const targets = getMoveTargets(state, inv.locationId, inv);
+    if (targets.length === 0) return;
+    asset.exhausted = true;
+    moveInvestigatorToLocation(state, inv, targets[0].id);
+  } else if (code === "02116" && !asset.exhausted && asset.uses > 0) {
+    // Smoking Pipe: +1 dmg, -1 horror
+    asset.exhausted = true;
+    asset.uses -= 1;
+    inv.damage += 1;
+    inv.horror = Math.max(0, inv.horror - 1);
+    checkInvestigatorDefeat(state, inv);
+  } else if (code === "02117" && !asset.exhausted && asset.uses > 0) {
+    // Painkillers: +1 hor, -1 dmg
+    asset.exhausted = true;
+    asset.uses -= 1;
+    inv.horror += 1;
+    inv.damage = Math.max(0, inv.damage - 1);
+    checkInvestigatorDefeat(state, inv);
+  } else if (code === "02219" && asset.clues > 0) {
+    // Powder of Ibn-Ghazi: move 1 clue to exhausted Brood at location
+    const brood = getEnemiesAtLocation(state, inv.locationId).find((e) => e.card.canonicalCode === "02255" && e.exhausted);
+    if (brood) {
+      asset.clues -= 1;
+      brood.clues = (brood.clues ?? 0) + 1;
+      addLog(state, "action", `Powder of Ibn-Ghazi places 1 clue on ${brood.card.name}!`);
+    }
   }
 }
 
@@ -2322,6 +3085,25 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
         owner.horror = Math.max(0, owner.horror - 1);
         addLog(state, "test", `Fearless heals 1 horror on ${owner.name}.`, owner.id);
       }
+      if (cCode === "02268") {
+        owner.horror = Math.max(0, owner.horror - (test.margin >= 2 ? 2 : 1));
+      }
+      if (cCode === "02229" && test.margin >= 2) {
+        inv.actionsRemaining += 1;
+        addLog(state, "test", `Quick Thinking grants ${inv.name} +1 action!`, inv.id);
+      }
+    } else {
+      if (cCode === "04201") {
+        // Take Heart: on fail, draw 2 cards & gain 2 resources
+        drawPlayerCard(state, inv, { source: "Take Heart" });
+        drawPlayerCard(state, inv, { source: "Take Heart" });
+        inv.resources += 2;
+        addLog(state, "test", `Take Heart: ${inv.name} draws 2 cards and gains 2 resources!`, inv.id);
+      }
+    }
+    if (cCode === "06111") {
+      // Daring: after test ends, draw 1 card
+      drawPlayerCard(state, owner, { source: "Daring" });
     }
     owner.discard.push({
       uid: cc.uid,
@@ -2356,6 +3138,23 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
         for (let i = 0; i < ev.immediateEffect.drawCards; i++) drawPlayerCard(state, inv, { source: "Elder Sign" });
       }
       if (ev.immediateEffect?.gainResources) inv.resources += ev.immediateEffect.gainResources;
+    }
+    if (tok === "elder_sign" && ev.immediateEffect?.dealDamageHere) {
+      const target = getEnemiesAtLocation(state, inv.locationId)[0];
+      if (target) dealDamageToEnemy(state, target.uid, ev.immediateEffect.dealDamageHere, inv.id);
+    }
+    if (tok === "elder_sign" && ev.immediateEffect?.readyDuke) {
+      const duke = inv.assets.find((a) => a.card.canonicalCode === "02014");
+      if (duke) duke.exhausted = false;
+    }
+    if (ev.immediateEffect?.gainResources && tok !== "elder_sign" && test.succeeded) {
+      inv.resources += ev.immediateEffect.gainResources;
+    }
+    if (ev.immediateEffect?.loseResources) {
+      inv.resources = Math.max(0, inv.resources - ev.immediateEffect.loseResources);
+    }
+    if (ev.immediateEffect?.placeDoomAgenda) {
+      placeDoomOnAgenda(state, ev.immediateEffect.placeDoomAgenda, false);
     }
     if (ev.immediateEffect?.placeDoomNearestCultist) {
       const c = state.enemies.find((e) => hasTrait(e.card.traits, "Cultist"));
@@ -2426,6 +3225,17 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
         inv.clues = 0;
         addLog(state, "chaos", `${inv.name} drops all clues on ${loc?.card.name}.`, inv.id);
       }
+      if (ev.onFailEffect.millDeck) millPlayerDeck(state, inv, ev.onFailEffect.millDeck);
+      if (ev.onFailEffect.loseResources) inv.resources = Math.max(0, inv.resources - ev.onFailEffect.loseResources);
+      if (ev.onFailEffect.spawnHuntingHorror) spawnOrMoveHuntingHorror(state, reducerDwlHooks(), inv.locationId);
+      if (ev.onFailEffect.endTurnLoseActions && state.activeInvestigatorId === inv.id) { inv.actionsRemaining = 0; inv.turnEnded = true; }
+      if (ev.onFailEffect.addClueToLoc) {
+        const loc = getLocation(state, inv.locationId);
+        if (loc) loc.clues += ev.onFailEffect.addClueToLoc;
+      }
+      if (ev.onFailEffect.placeDoomAgenda) placeDoomOnAgenda(state, ev.onFailEffect.placeDoomAgenda, false);
+      if (ev.onFailEffect.discardExtradimensional) removeExtradimensionalLocation(state, inv.locationId);
+      if (ev.onFailEffect.wormholeMove) discardUntilLocationAndEnter(state, inv, reducerDwlHooks(), true);
     }
   }
 
@@ -2497,6 +3307,11 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
       } else {
         let cluesCount = 1 + committedDeduction;
         if (committedDeduction2 > 0) cluesCount += test.margin >= 2 ? 2 * committedDeduction2 : committedDeduction2;
+        // Rex Murphy (02002): succeed by 2+ while investigating -> +1 clue
+        if (inv.card.canonicalCode === "02002" && test.margin >= 2) {
+          cluesCount += 1;
+          addLog(state, "action", "Rex Murphy reaction: discovers 1 additional clue!", inv.id);
+        }
         discoverClues(state, inv, loc.id, cluesCount);
       }
       // Dr. Milan Christopher (01033): +1 resource on successful investigate
@@ -2817,8 +3632,76 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
       } else if (code === "01158" && failBy > 0) {
         runUmordhothWrathLoop(state, inv.id, failBy);
         if (state.pendingPrompt) return;
+      } else if (code === "02083" && failBy > 0) {
+        millPlayerDeck(state, inv, failBy);
+      } else if (code === "02091") {
+        queueDamageAssignment(state, { investigatorId: inv.id, damage: 0, horror: 2, directDamage: 0, directHorror: 0, sourceName: "Eager for Death", isEnemyAttack: false, continuation: test.continuation });
+        if (state.pendingPrompt) return;
+      } else if (code === "02145" && failBy > 0) {
+        inv.actionsRemaining = Math.max(0, inv.actionsRemaining - failBy);
+      } else if (code === "02180") {
+        inv.cannotMoveThisRound = true;
+        queueDamageAssignment(state, { investigatorId: inv.id, damage: 2, horror: 0, directDamage: 0, directHorror: 0, sourceName: "Claws of Steam", isEnemyAttack: false, continuation: test.continuation });
+        if (state.pendingPrompt) return;
+      } else if (code === "02222") {
+        const loc = getLocation(state, inv.locationId);
+        if (loc) loc.clues += 1;
+      } else if (code === "02257" && failBy > 0) {
+        queueDamageAssignment(state, { investigatorId: inv.id, damage: failBy, horror: 0, directDamage: 0, directHorror: 0, sourceName: "Ruin and Destruction", isEnemyAttack: false, continuation: test.continuation });
+        if (state.pendingPrompt) return;
+      } else if (code === "02298") {
+        queueDamageAssignment(state, { investigatorId: inv.id, damage: 2, horror: 0, directDamage: 0, directHorror: 0, sourceName: "Vortex of Time", isEnemyAttack: false, continuation: test.continuation });
+        if (state.pendingPrompt) return;
+      } else if (code === "02333" && failBy > 0) {
+        queueDamageAssignment(state, { investigatorId: inv.id, damage: 0, horror: failBy, directDamage: 0, directHorror: 0, sourceName: "Vast Expanse", isEnemyAttack: false, continuation: test.continuation });
+        if (state.pendingPrompt) return;
+      }
+    } else if (test.succeeded && code === "02088" && ctx.treacheryUid) {
+      inv.threatArea = inv.threatArea.filter((t) => t.uid !== ctx.treacheryUid);
+      addLog(state, "action", `${inv.name} discards Unhallowed Country!`, inv.id);
+    }
+  } else if (ctx.kind === "strange_solution" && test.succeeded) {
+    state.campaignLog.flags.identifiedSolution = true;
+    inv.assets = inv.assets.filter((a) => a.uid !== ctx.cardUid);
+    drawPlayerCard(state, inv, { source: "Strange Solution" });
+    drawPlayerCard(state, inv, { source: "Strange Solution" });
+    addLog(state, "story", "You have identified the solution! Upgraded Strange Solutions are now available.");
+  } else if (ctx.kind === "museum_door" && test.succeeded) {
+    const halls = getLocation(state, "02127");
+    if (halls) halls.revealed = true;
+    state.scenario.actDeck[1] = getBundledCard("02124");
+    state.scenario.actIndex = 1;
+    addLog(state, "story", "You smash open the door to the Museum Halls!");
+  } else if (ctx.kind === "parley_story" && test.succeeded && ctx.sourceCardCode) {
+    const loc = ctx.locationId ? getLocation(state, ctx.locationId) : undefined;
+    const idx = loc ? loc.attachments.findIndex((a) => a.card.canonicalCode === ctx.sourceCardCode) : -1;
+    if (loc && idx !== -1) {
+      const [story] = loc.attachments.splice(idx, 1);
+      story.controllerId = inv.id;
+      inv.assets.push(story);
+      addLog(state, "story", `${inv.name} gains control of ${story.card.name}!`, inv.id);
+      if (ctx.sourceCardCode === "02060" && getCurrentAct(state)?.canonicalCode === "02046") {
+        advanceAct(state);
+        return;
       }
     }
+  } else if (ctx.kind === "searching_izzie" && test.succeeded && ctx.locationId && ctx.treacheryUid) {
+    const loc = getLocation(state, ctx.locationId);
+    if (loc) loc.attachments = loc.attachments.filter((a) => a.uid !== ctx.treacheryUid);
+    addLog(state, "action", `${inv.name} resolves Searching for Izzie!`, inv.id);
+  } else if (ctx.kind === "arcane_barrier" && ctx.targetLocationId) {
+    if (test.succeeded) {
+      for (const l of state.locations) {
+        l.attachments = l.attachments.filter((a) => a.uid !== ctx.treacheryUid);
+      }
+      moveInvestigatorToLocation(state, inv, ctx.targetLocationId);
+    } else {
+      millPlayerDeck(state, inv, 5);
+    }
+  } else if (ctx.kind === "wings_of_steam" && !test.succeeded) {
+    if (test.skill === "agility") inv.mentalTrauma += 1;
+    else inv.physicalTrauma += 1;
+    addLog(state, "mythos", `${inv.name} suffers 1 ${test.skill === "agility" ? "mental" : "physical"} trauma!`);
   }
 
   resumeContinuation(state, test.continuation);
@@ -2956,6 +3839,36 @@ function handleOptionChoice(
         isEnemyAttack: false,
         continuation: rem > 1 ? { type: "umordhoth_wrath_loop", invId: inv.id, remaining: rem - 1 } : undefined,
       });
+    }
+  } else if (purpose === "museum_necronomicon_choice") {
+    state.pendingPrompt = buildResolutionPrompt(state, optionId === "R1" ? "R1" : "R2");
+  } else if (purpose === "essex_wings_of_steam") {
+    const lead = getInvestigator(state, state.leadInvestigatorId);
+    startSkillTest(state, {
+      investigatorId: lead.id,
+      skill: optionId === "agility" ? "agility" : "combat",
+      difficulty: 3,
+      difficultyLabel: `Wings of Steam (${optionId === "agility" ? "Agility" : "Combat"} 3)`,
+      context: { kind: "wings_of_steam", sourceName: "Wings of Steam" },
+    });
+  } else if (purpose === "creatures_tracks") {
+    const inv = getInvestigator(state, String(data?.invId));
+    if (optionId === "spawn" && (state.scenario.broodSetAside?.length ?? 0) > 0) {
+      const brood = state.scenario.broodSetAside!.shift()!;
+      brood.locationId = state.locations[0]?.id ?? inv.locationId;
+      state.enemies.push(brood);
+      addLog(state, "mythos", `A Brood of Yog-Sothoth spawns at ${getLocation(state, brood.locationId)?.card.name || "Dunwich"}!`);
+    } else {
+      queueDamageAssignment(state, { investigatorId: inv.id, damage: 0, horror: 2, directDamage: 0, directHorror: 0, sourceName: "The Creatures' Tracks", isEnemyAttack: false, continuation });
+    }
+  } else if (purpose === "terror_from_beyond") {
+    for (const i of getActiveInvestigators(state)) {
+      const kept = [];
+      for (const c of i.hand) {
+        if (c.card.type_code === optionId) i.discard.push(c);
+        else kept.push(c);
+      }
+      i.hand = kept;
     }
   }
 }

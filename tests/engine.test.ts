@@ -20,6 +20,7 @@ import {
   getLocationDisplayCards,
   getMoveTargets,
   getSlotConflicts,
+  getSlotLimits,
   getTotalDoomInPlay,
   getUsableAssetsForSkillTest,
   isUniqueInPlay,
@@ -28,6 +29,7 @@ import {
 import {
   discoverClues,
   drawEncounterCard,
+  drawPlayerCard,
   spawnEnemyFromCard,
   dealDamageToEnemy,
   eliminateInvestigator,
@@ -37,9 +39,15 @@ import {
   startSkillTest,
   recalcSkillTest,
   enterFailReactionOrResolve,
+  onEnemyEngagedInvestigator,
+  queueDamageAssignment,
 } from "@/engine/helpers";
 import { evaluateChaosToken } from "@/engine/chaosBag";
-import { beginMythosPhase, recoverStuckSavedState, resolveEncounterDraw, runEndOfRoundEffects } from "@/engine/encounter";
+import { beginMythosPhase, beginUpkeepPhase, executeEnemyAttack, recoverStuckSavedState, resolveEncounterDraw, runEndOfRoundEffects, startInvestigatorTurn } from "@/engine/encounter";
+import { DWL_CHAOS_BAGS, DWL_SCENARIO_ORDER, getDwlCard } from "@/data/dwlData";
+import { ALL_BUNDLED_CARDS_BY_CODE, ALL_SCENARIO_META, getCardXpCost } from "@/data/cardRegistry";
+import { buildDwlResolutionPrompt } from "@/engine/dwlScenarios";
+import { ArkhamCard, ScenarioId } from "@/engine/types";
 
 function makeTestDeck(invCode: string, cardCodes: string[], id = "1"): LoadedDeck {
   const inv = getCoreCard(invCode);
@@ -868,5 +876,524 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     expect(daisyAfter.xp).toBe(2); // Spent 2 XP, 3rd copy rejected
     expect(daisyAfter.deckCardCodes.filter((c) => c === "01040").length).toBe(2);
     expect(daisyAfter.deckCardCodes.filter((c) => c === "01030").length).toBe(0); // Both Lv0 swapped out!
+  });
+});
+
+function makeStubCard(overrides: Partial<ArkhamCard> & { code: string; name: string }): ArkhamCard {
+  return {
+    canonicalCode: overrides.code,
+    pack_code: "dwl",
+    type_code: "asset",
+    type_name: "Asset",
+    faction_code: "guardian",
+    quantity: 1,
+    skill_willpower: 0,
+    skill_intellect: 0,
+    skill_combat: 0,
+    skill_agility: 0,
+    skill_wild: 0,
+    is_unique: false,
+    double_sided: false,
+    ...overrides,
+  };
+}
+
+function makeInst(card: ArkhamCard, ownerId: string, uid: string, extra?: Partial<CardInstance>): CardInstance {
+  return {
+    uid,
+    card: { ...card, canonicalCode: card.canonicalCode || card.code },
+    ownerId,
+    controllerId: ownerId,
+    exhausted: false,
+    damage: 0,
+    horror: 0,
+    doom: 0,
+    clues: 0,
+    resources: 0,
+    uses: 0,
+    attachedByUids: [],
+    ...extra,
+  };
+}
+
+function makeDwlTestDeck(invCard: ArkhamCard, codes: string[], id: string, extraCards: Record<string, ArkhamCard> = {}): LoadedDeck {
+  const byCode: Record<string, ArkhamCard> = { ...ALL_BUNDLED_CARDS_BY_CODE, ...extraCards };
+  const counts: Record<string, number> = {};
+  for (const c of codes) counts[c] = (counts[c] ?? 0) + 1;
+  const entries = Object.entries(counts).map(([code, quantity]) => ({
+    card: byCode[code],
+    quantity,
+    supportTier: "scripted" as const,
+  }));
+  return {
+    id,
+    sourceUrl: `https://arkhamdb.com/deck/view/${id}`,
+    name: `${invCard.name} Unit Deck`,
+    investigator: { ...invCard, canonicalCode: invCard.canonicalCode || invCard.code },
+    investigatorTier: "scripted",
+    entries,
+    totalDeckCards: codes.length,
+    cardsByCode: byCode,
+    cardSupport: { scripted: codes.length, autoParsed: 0, manualAssist: 0, total: codes.length },
+    warnings: [],
+  };
+}
+
+describe("Daniela Reyes (#6515017), Dunwich Investigators & Mark Harrigan", () => {
+  const danielaCard = makeStubCard({
+    code: "12001",
+    name: "Daniela Reyes",
+    type_code: "investigator",
+    type_name: "Investigator",
+    skill_willpower: 3,
+    skill_intellect: 2,
+    skill_combat: 5,
+    skill_agility: 2,
+    health: 9,
+    sanity: 5,
+  });
+  const wrenchCard = makeStubCard({ code: "12002", name: "Daniela's Wrench", slot: "Hand", cost: 2, traits: "Item. Tool. Weapon." });
+  const ihwCard = makeStubCard({ code: "12003", name: "In Harm's Way", type_code: "treachery", type_name: "Treachery", subtype_code: "weakness" });
+  const enchBladeCard = makeStubCard({ code: "05118", name: "Enchanted Blade", slot: "Hand. Arcane", cost: 3, traits: "Item. Relic. Weapon. Spell." });
+  const toeToToeCard = makeStubCard({ code: "08020", name: "Toe to Toe", type_code: "event", type_name: "Event", cost: 0 });
+  const takeHeartCard = makeStubCard({ code: "04201", name: "Take Heart", type_code: "skill", type_name: "Skill", faction_code: "survivor" });
+  const ttiCard = makeStubCard({ code: "04150", name: "Take the Initiative", type_code: "skill", type_name: "Skill", skill_wild: 3 });
+  const daringCard = makeStubCard({ code: "06111", name: "Daring", type_code: "skill", type_name: "Skill", skill_wild: 3 });
+  const fleshWardCard = makeStubCard({ code: "60106", name: "Flesh Ward", slot: "Arcane", cost: 3, health: 2 });
+  const standTogetherCard = makeStubCard({ code: "60118", name: "Stand Together", type_code: "event", type_name: "Event", cost: 0 });
+  const alekseyCard = makeStubCard({ code: "12072", name: "Aleksey Saburov", slot: "Ally", cost: 3, health: 3, sanity: 2, traits: "Ally." });
+  const markCard = makeStubCard({
+    code: "03001",
+    name: "Mark Harrigan",
+    type_code: "investigator",
+    type_name: "Investigator",
+    skill_willpower: 3,
+    skill_intellect: 2,
+    skill_combat: 5,
+    skill_agility: 3,
+    health: 9,
+    sanity: 5,
+  });
+  const sophieCard = makeStubCard({ code: "03009", name: "Sophie", text: "In Loving Memory." });
+
+  it("supports Daniela Reyes (#6515017) counter-attack, Elder Sign, Wrench, Enchanted Blade dual slot, Flesh Ward, In Harm's Way, and Aleksey", () => {
+    const extras: Record<string, ArkhamCard> = {
+      "12002": wrenchCard,
+      "12003": ihwCard,
+      "05118": enchBladeCard,
+      "08020": toeToToeCard,
+      "04201": takeHeartCard,
+      "04150": ttiCard,
+      "06111": daringCard,
+      "60106": fleshWardCard,
+      "60118": standTogetherCard,
+      "12072": alekseyCard,
+    };
+    const filler = Array(20).fill("01020");
+    let s = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(danielaCard, ["12002", "12003", "05118", "08020", "04201", "04150", "06111", "60106", "60118", "12072", ...filler], "6515017", extras),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), [...Array(30).fill("02107")], "21596"),
+        difficulty: "standard",
+        startScenarioId: "torch",
+        mode: "campaign",
+        seed: 777,
+      })
+    );
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const daniela = s.investigators[0];
+
+    // Dual slot: Enchanted Blade fills BOTH 1 Hand and 1 Arcane slot
+    const eb = makeInst(enchBladeCard, daniela.id, "eb1", { uses: 3, usesType: "charge" });
+    daniela.assets = [makeInst(getCoreCard("01020"), daniela.id, "m1"), makeInst(getCoreCard("01020"), daniela.id, "m2")];
+    expect(getSlotConflicts(daniela, enchBladeCard)).not.toBeNull();
+    daniela.assets = [eb];
+    expect(getSlotConflicts(daniela, makeStubCard({ code: "t1", name: "Hand2", slot: "Hand" }))).toBeNull();
+    expect(getSlotConflicts(daniela, makeStubCard({ code: "t2", name: "Arc2", slot: "Arcane" }))).toBeNull();
+
+    // Flesh Ward cancels 1 dmg on enemy attack & Daniela counter-attacks
+    const fw = makeInst(fleshWardCard, daniela.id, "fw1", { uses: 4, usesType: "charge" });
+    const wrench = makeInst(wrenchCard, daniela.id, "wr1");
+    const aleksey = makeInst(alekseyCard, daniela.id, "ak1", { damage: 2 });
+    daniela.assets.push(fw, wrench, aleksey);
+    const ghoul = spawnEnemyFromCard(s, getCoreCard("01160"), daniela)!; // 1 dmg / 1 hor
+    executeEnemyAttack(s, ghoul, daniela, { type: "none" }, false);
+    expect(daniela.danielaUsedThisRound).toBe(true);
+    expect(fw.uses).toBe(3);
+    // Remaining 1 horror can be soaked by Aleksey -> assign_damage_horror first, then Daniela counter-attack skill_test
+    expect(s.pendingPrompt?.type).toBe("assign_damage_horror");
+    if (s.pendingPrompt?.type === "assign_damage_horror") {
+      expect(s.pendingPrompt.assignment.damage).toBe(0); // 1 dmg cancelled by Flesh Ward!
+      expect(s.pendingPrompt.assignment.horror).toBe(1);
+    }
+    s = gameReducer(s, { type: "SUBMIT_DAMAGE_ASSIGNMENT", invDamage: 0, invHorror: 1, assetAssignments: [] });
+    expect(s.investigators[0].damage).toBe(0);
+    expect(s.pendingPrompt?.type).toBe("skill_test"); // Counter-attack fight test surfaced next!
+    s.pendingPrompt = null;
+
+    // Elder Sign gives +1 and immediateEffect deal 1 dmg
+    const es = evaluateChaosToken(s, daniela, "elder_sign", false, false);
+    expect(es.modifier).toBe(1);
+    expect(es.immediateEffect?.dealDamageHere).toBe(1);
+
+    // Aleksey Saburov heals 1 dmg when turn begins
+    startInvestigatorTurn(s, daniela.id);
+    expect(s.investigators[0].assets.find((a) => a.uid === "ak1")?.damage).toBe(1);
+
+    // Daniela's Wrench fast goad triggers attack
+    s.enemies[0].engagedWith = null;
+    s = gameReducer(s, { type: "FAST_ACTIVATE_ASSET", investigatorId: "inv1", assetUid: "wr1" });
+    expect(s.investigators[0].assets.find((a) => a.uid === "wr1")?.exhausted).toBe(true);
+    s.pendingPrompt = null;
+
+    // Stand Together (60118) gives +2 resources to both co-located investigators
+    const dResBefore = s.investigators[0].resources;
+    const rResBefore = s.investigators[1].resources;
+    s.investigators[0].hand.push(makeInst(standTogetherCard, "inv1", "st60118"));
+    s = gameReducer(s, { type: "ACTION_PLAY_CARD", investigatorId: "inv1", cardUid: "st60118" });
+    expect(s.investigators[0].resources).toBe(dResBefore + 2);
+    expect(s.investigators[1].resources).toBe(rResBefore + 2);
+
+    // Toe to Toe (08020) deals 2 dmg to enemy (defeating 2HP ghoul!) & In Harm's Way (12003) triggers 1 dmg
+    s.investigators[0].threatArea.push({
+      uid: "ihw_t",
+      card: ihwCard,
+      investigatorId: "inv1",
+      clues: 0,
+      resources: 0,
+      horror: 0,
+      damage: 0,
+      doom: 0,
+      usedThisRound: 0,
+    });
+    const dDmgBefore = s.investigators[0].damage;
+    s.investigators[0].hand.push(makeInst(toeToToeCard, "inv1", "ttt1"));
+    s.investigators[0].actionsRemaining = 3;
+    s = gameReducer(s, { type: "ACTION_PLAY_CARD", investigatorId: "inv1", cardUid: "ttt1" });
+    expect(s.enemies.some((e) => e.uid === ghoul.uid)).toBe(false);
+    expect(s.investigators[0].damage).toBeGreaterThan(dDmgBefore);
+  });
+
+  it("supports Take Heart (04201), Take the Initiative (04150), and Daring (06111)", () => {
+    const extras: Record<string, ArkhamCard> = {
+      "04201": takeHeartCard,
+      "04150": ttiCard,
+      "06111": daringCard,
+    };
+    let s = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(danielaCard, ["04201", "04150", "06111", ...Array(27).fill("01020")], "6515017", extras),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "torch",
+        mode: "campaign",
+        seed: 778,
+      })
+    );
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const inv = s.investigators[0];
+    inv.hand = [
+      makeInst(takeHeartCard, inv.id, "th1"),
+      makeInst(ttiCard, inv.id, "tti1"),
+      makeInst(daringCard, inv.id, "dar1"),
+    ];
+    s.actionsCompletedThisPhase = 2;
+    startSkillTest(s, {
+      investigatorId: inv.id,
+      skill: "intellect",
+      difficulty: 10,
+      difficultyLabel: "Hard Test",
+      context: { kind: "investigate", locationId: inv.locationId },
+    });
+    // Commit Take the Initiative (3 - 2 = +1 icon), Take Heart, Daring
+    s = gameReducer(s, { type: "ST_TOGGLE_COMMIT", investigatorId: inv.id, cardUid: "tti1" });
+    s = gameReducer(s, { type: "ST_TOGGLE_COMMIT", investigatorId: inv.id, cardUid: "th1" });
+    s = gameReducer(s, { type: "ST_TOGGLE_COMMIT", investigatorId: inv.id, cardUid: "dar1" });
+    if (s.pendingPrompt?.type !== "skill_test") throw new Error("Expected skill_test");
+    expect(s.pendingPrompt.test.context.daringActive).toBe(true);
+    expect(s.pendingPrompt.test.modifiedSkillValue).toBe(inv.card.skill_intellect + 1 + 3); // TTI +1, Daring +3
+
+    // Force failure and resolve: Take Heart draws 2 + gains 2 res, Daring draws 1
+    const resBefore = s.investigators[0].resources;
+    const handBefore = s.investigators[0].hand.length;
+    s.pendingPrompt.test.revealedTokens = ["auto_fail"];
+    recalcSkillTest(s, s.pendingPrompt.test);
+    s.pendingPrompt.test.stage = "resolved";
+    s = gameReducer(s, { type: "ST_CLOSE_RESULT" });
+    expect(s.investigators[0].resources).toBe(resBefore + 2);
+    expect(s.investigators[0].hand.length).toBe(handBefore + 3); // +2 Take Heart, +1 Daring
+  });
+
+  it("supports Zoey, Rex, Jenny, Jim, Ashcan Pete + Duke, and Mark Harrigan + Sophie", () => {
+    // Pete (Duke starts in play, discard-to-ready) & Mark (Sophie starts in play, draw on dmg, flip at 5 dmg)
+    const s = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02005"), ["02014", "02015", ...Array(28).fill("02116")], "381"),
+        deck2: makeDwlTestDeck(markCard, ["03009", ...Array(29).fill("01020")], "2932", { "03009": sophieCard }),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "campaign",
+        seed: 779,
+      })
+    );
+    const pete = s.investigators[0];
+    const mark = s.investigators[1];
+    expect(pete.assets.some((a) => a.card.canonicalCode === "02014")).toBe(true);
+    expect(mark.assets.some((a) => a.card.canonicalCode === "03009")).toBe(true);
+
+    // Pete discard-to-ready Duke
+    const duke = pete.assets.find((a) => a.card.canonicalCode === "02014")!;
+    duke.exhausted = true;
+    const handBeforePete = pete.hand.length;
+    const sPete = gameReducer(s, { type: "FAST_ACTIVATE_INVESTIGATOR", investigatorId: "inv1" });
+    expect(sPete.investigators[0].assets.find((a) => a.uid === duke.uid)?.exhausted).toBe(false);
+    expect(sPete.investigators[0].hand.length).toBe(handBeforePete - 1);
+
+    // Mark draws on taking damage and flips Sophie at 5 damage
+    const markHandBefore = sPete.investigators[1].hand.length;
+    queueDamageAssignment(sPete, {
+      investigatorId: "inv2",
+      damage: 5,
+      horror: 0,
+      directDamage: 0,
+      directHorror: 0,
+      sourceName: "Test Hit",
+      isEnemyAttack: false,
+    });
+    const sMark = gameReducer(sPete, { type: "SUBMIT_DAMAGE_ASSIGNMENT", invDamage: 5, invHorror: 0, assetAssignments: [] });
+    expect(sMark.investigators[1].hand.length).toBe(markHandBefore + 1);
+    expect(sMark.investigators[1].sophieFlipped).toBe(true);
+
+    // Zoey (+1 res on engage), Rex (+1 clue on succeed by 2+), Jenny (+2 Upkeep res), Jim (Skull = 0)
+    const sDwl = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), ["02006", "02007", ...Array(28).fill("02105")], "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02004"), ["02012", "02013", ...Array(28).fill("02029")], "22268"),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "campaign",
+        seed: 780,
+      })
+    );
+    const zoey = sDwl.investigators[0];
+    const jim = sDwl.investigators[1];
+    const zRes = zoey.resources;
+    const rat = spawnEnemyFromCard(sDwl, getCoreCard("01159"), zoey)!;
+    expect(zoey.resources).toBe(zRes + 1); // Already fired in spawnEnemyFromCard
+    onEnemyEngagedInvestigator(sDwl, zoey, rat);
+    expect(zoey.resources).toBe(zRes + 2);
+    expect(evaluateChaosToken(sDwl, jim, "skull", false, false).modifier).toBe(0);
+
+    // Jenny +2 Upkeep resources
+    const sJenny = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02003"), ["02010", "02011", ...Array(28).fill("02116")], "1179"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), ["02008", "02009", ...Array(28).fill("02107")], "21596"),
+        difficulty: "standard",
+        startScenarioId: "the_house_always_wins",
+        mode: "campaign",
+        seed: 781,
+      })
+    );
+    const jennyResBefore = sJenny.investigators[0].resources;
+    beginUpkeepPhase(sJenny);
+    expect(sJenny.investigators[0].resources).toBe(jennyResBefore + 2);
+
+    // Rex +1 clue when succeeding investigation by 2+
+    const rex = sJenny.investigators[1];
+    const loc = sJenny.locations.find((l) => l.id === rex.locationId)!;
+    loc.clues = 4;
+    rex.clues = 0;
+    startSkillTest(sJenny, {
+      investigatorId: rex.id,
+      skill: "intellect",
+      difficulty: 1,
+      difficultyLabel: "Investigate",
+      context: { kind: "investigate", locationId: loc.id },
+    });
+    if (sJenny.pendingPrompt?.type !== "skill_test") throw new Error("Expected skill_test");
+    sJenny.pendingPrompt.test.baseSkillValue = 4;
+    sJenny.pendingPrompt.test.revealedTokens = ["0"];
+    recalcSkillTest(sJenny, sJenny.pendingPrompt.test);
+    sJenny.pendingPrompt.test.stage = "resolved";
+    const sAfterRex = gameReducer(sJenny, { type: "ST_CLOSE_RESULT" });
+    expect(sAfterRex.investigators[1].clues).toBe(2); // 1 normal + 1 Rex reaction
+  });
+});
+
+describe("Dunwich Legacy Keywords, Weaknesses & All 8 Scenarios", () => {
+  it("enforces Permanent (Indebted -2 res, Charisma +1 Ally slot), Exceptional (2x XP), and Exile", () => {
+    const s = createInitialCampaignState({
+      deck1: makeDwlTestDeck(getDwlCard("02001"), ["02037", "02158", "02114", "02271", ...Array(26).fill("02105")], "dwl_kw"),
+      deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+      difficulty: "standard",
+      startScenarioId: "extracurricular_activity",
+      mode: "campaign",
+      seed: 800,
+    });
+    const inv = s.investigators[0];
+    expect(inv.resources).toBe(3); // Indebted (02037): starts with 5 - 2 = 3 resources!
+    expect(getSlotLimits(inv).Ally).toBe(2); // Charisma (02158): +1 Ally slot!
+    // Exceptional cards cost 2x XP
+    expect(getCardXpCost(getDwlCard("02230"))).toBe(4); // Lucky Dice (2) -> 4 XP
+    expect(getCardXpCost(getDwlCard("02266"))).toBe(6); // Ace in the Hole (3) -> 6 XP
+    expect(getCardXpCost(getDwlCard("02305"))).toBe(8); // Gold Pocket Watch (4) -> 8 XP
+
+    // Exile: Fire Extinguisher (02114) abilityIndex 1 removes from deck and logs in exiledCardCodes
+    let s2 = advanceThroughSetup(s);
+    s2 = gameReducer(s2, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const fe = makeInst(getDwlCard("02114"), "inv1", "fe_exile");
+    s2.investigators[0].assets.push(fe);
+    spawnEnemyFromCard(s2, getCoreCard("01159"), s2.investigators[0]);
+    s2 = gameReducer(s2, { type: "ACTION_ACTIVATE_ASSET", investigatorId: "inv1", assetUid: "fe_exile", abilityIndex: 1 });
+    expect(s2.investigators[0].exiledCardCodes).toContain("02114");
+    expect(s2.investigators[0].assets.some((a) => a.uid === "fe_exile")).toBe(false);
+
+    // Exile: Stroke of Luck (02271) auto-succeeds test & records exile
+    startSkillTest(s2, {
+      investigatorId: "inv1",
+      skill: "willpower",
+      difficulty: 6,
+      difficultyLabel: "Willpower Test",
+      context: { kind: "treachery", sourceName: "Test" },
+    });
+    s2.investigators[0].hand.push(makeInst(getDwlCard("02271"), "inv1", "sol_1"));
+    s2 = gameReducer(s2, { type: "ST_TOGGLE_COMMIT", investigatorId: "inv1", cardUid: "sol_1" });
+    if (s2.pendingPrompt?.type !== "skill_test") throw new Error();
+    s2.pendingPrompt.test.revealedTokens = ["-8"];
+    recalcSkillTest(s2, s2.pendingPrompt.test);
+    s2.pendingPrompt.test.stage = "token_reaction";
+    s2 = gameReducer(s2, { type: "ST_TOKEN_REACTION", choice: "stroke_of_luck" });
+    expect(s2.investigators[0].exiledCardCodes).toContain("02271");
+    if (s2.pendingPrompt?.type === "skill_test") {
+      expect(s2.pendingPrompt.test.succeeded).toBe(true);
+    }
+  });
+
+  it("handles Beyond the Veil (10 dmg on empty deck), Light of Aforgomon (direct dmg/hor), and 2-action Dunwich threat discards", () => {
+    let s = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02005"), ["02014", "02015", "02038", "02039", ...Array(26).fill("02116")], "381"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "campaign",
+        seed: 801,
+      })
+    );
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    const inv = s.investigators[0];
+
+    // Light of Aforgomon attached to Agenda forces damage/horror to be direct (bypasses soak assets!)
+    inv.assets.push(makeInst(makeStubCard({ code: "soak1", name: "Guard Soak", health: 3, sanity: 3 }), inv.id, "soak_a"));
+    s.scenario.agendaAttachments = [makeInst(getDwlCard("02085"), "encounter", "loa_1")];
+    const dBeforeLoa = inv.damage;
+    const hBeforeLoa = inv.horror;
+    queueDamageAssignment(s, {
+      investigatorId: inv.id,
+      damage: 1,
+      horror: 1,
+      directDamage: 0,
+      directHorror: 0,
+      sourceName: "Direct Test",
+      isEnemyAttack: false,
+    });
+    expect(s.pendingPrompt).toBeNull();
+    expect(inv.damage).toBe(dBeforeLoa + 1);
+    expect(inv.horror).toBe(hBeforeLoa + 1);
+    s.scenario.agendaAttachments = [];
+
+    // Beyond the Veil deals 10 damage when deck empties
+    inv.deck = [];
+    inv.discard = [makeInst(getCoreCard("01020"), inv.id, "d1")];
+    inv.threatArea.push({
+      uid: "btv_1",
+      card: getDwlCard("02084"),
+      investigatorId: inv.id,
+      clues: 0,
+      resources: 0,
+      horror: 0,
+      damage: 0,
+      doom: 0,
+      usedThisRound: 0,
+    });
+    drawPlayerCard(s, inv);
+    expect(s.pendingPrompt?.type).toBe("assign_damage_horror");
+    if (s.pendingPrompt?.type === "assign_damage_horror") {
+      expect(s.pendingPrompt.assignment.damage).toBe(10);
+    }
+    s = gameReducer(s, { type: "SUBMIT_DAMAGE_ASSIGNMENT", invDamage: 10, invHorror: 0, assetAssignments: [] });
+    expect(s.investigators[0].damage).toBeGreaterThanOrEqual(10);
+    expect(s.investigators[0].eliminated).toBe(true);
+
+    // 2-action discard for Wracked by Nightmares (02015), Internal Injury (02038), Chronophobia (02039)
+    const inv2 = s.investigators[1];
+    s.activeInvestigatorId = inv2.id;
+    inv2.eliminated = false;
+    inv2.turnEnded = false;
+    for (const wCode of ["02015", "02038", "02039"]) {
+      inv2.actionsRemaining = 3;
+      inv2.threatArea.push({
+        uid: `tr_${wCode}`,
+        card: getDwlCard(wCode),
+        investigatorId: inv2.id,
+        clues: 0,
+        resources: 0,
+        horror: 0,
+        damage: 0,
+        doom: 0,
+        usedThisRound: 0,
+      });
+      s = gameReducer(s, { type: "ACTION_ACTIVATE_THREAT", investigatorId: inv2.id, treacheryUid: `tr_${wCode}` });
+      expect(s.investigators[1].threatArea.some((t) => t.uid === `tr_${wCode}`)).toBe(false);
+      expect(s.investigators[1].actionsRemaining).toBe(1);
+    }
+  });
+
+  it("initializes all 8 Dunwich Legacy scenarios cleanly with official chaos bag and progresses campaign with Interlude I", () => {
+    for (const scId of DWL_SCENARIO_ORDER as readonly ScenarioId[]) {
+      const s = createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: scId,
+        mode: scId === "extracurricular_activity" || scId === "the_house_always_wins" ? "campaign" : "standalone",
+        seed: 900,
+      });
+      expect(s.campaignId).toBe("dwl");
+      expect(s.chaosBag).toEqual(DWL_CHAOS_BAGS.standard);
+      expect(s.scenario.name).toBe(ALL_SCENARIO_META[scId].name);
+      expect(s.locations.length).toBeGreaterThanOrEqual(1);
+      expect(s.scenario.agendaDeck.length).toBeGreaterThanOrEqual(1);
+      expect(s.scenario.actDeck.length).toBeGreaterThanOrEqual(1);
+      expect(s.scenario.encounterDeck.length).toBeGreaterThan(5);
+    }
+
+    // Progression: I-A (rice rescued) -> I-B (morgan rescued) -> Interlude I (Armitage survives & offered!)
+    let c = createInitialCampaignState({
+      deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+      deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+      difficulty: "standard",
+      startScenarioId: "extracurricular_activity",
+      mode: "campaign",
+      seed: 901,
+    });
+    c.campaignLog.flags.riceRescued = true;
+    c.pendingPrompt = buildDwlResolutionPrompt(c, "R1");
+    expect(c.pendingPrompt?.type === "resolution" && c.pendingPrompt.nextScenarioId).toBe("the_house_always_wins");
+    c = gameReducer(c, { type: "PROCEED_RESOLUTION" });
+    expect(c.scenario.id).toBe("the_house_always_wins");
+
+    c.campaignLog.flags.morganRescued = true;
+    c.pendingPrompt = buildDwlResolutionPrompt(c, "R2");
+    expect(c.pendingPrompt?.type).toBe("resolution");
+    if (c.pendingPrompt?.type === "resolution") {
+      expect(c.pendingPrompt.nextScenarioId).toBe("the_miskatonic_museum");
+      expect(c.pendingPrompt.interludeNotes?.length).toBeGreaterThan(0);
+      expect(c.pendingPrompt.storyAssetOffers?.some((o) => o.code === "02040")).toBe(true);
+    }
+    c = gameReducer(c, { type: "PROCEED_RESOLUTION", storyAssetAssignments: { "02040": "inv1" } });
+    expect(c.scenario.id).toBe("the_miskatonic_museum");
+    expect(c.investigators[0].deckCardCodes).toContain("02040");
   });
 });

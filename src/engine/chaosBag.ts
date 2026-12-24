@@ -67,18 +67,39 @@ export interface TokenEvaluation {
     searchMonster?: boolean;
     dropClue?: boolean;
     dropAllClues?: boolean;
+    millDeck?: number;
+    loseResources?: number;
+    spawnHuntingHorror?: boolean;
+    discardAsset?: boolean;
+    discardHand?: number;
+    endTurnLoseActions?: boolean;
+    addClueToLoc?: number;
+    placeDoomAgenda?: number;
+    discardExtradimensional?: boolean;
+    wormholeMove?: boolean;
   };
   immediateEffect?: {
     placeDoomNearestCultist?: number;
     placeDoomAllCultists?: number;
     placeDoomNearestEnemy?: number;
+    placeDoomAgenda?: number;
     damage?: number;
     horror?: number;
     gainResources?: number;
+    loseResources?: number;
     drawCards?: number;
     rexClue?: boolean;
     healHorror?: number;
     healDamage?: number;
+    dealDamageHere?: number;
+    readyDuke?: boolean;
+    broodAttack?: boolean;
+    yogAttack?: boolean;
+    cancelSkillCards?: boolean;
+    wormholeMove?: boolean;
+    returnClueToLoc?: boolean;
+    huntingHorrorAttack?: boolean;
+    removeBroodCluesOrPenalty?: boolean;
   };
 }
 
@@ -127,7 +148,8 @@ export function evaluateChaosToken(
   inv: InvestigatorState,
   token: ChaosToken,
   isEvadingHuntingNightgaunt: boolean,
-  sureGambleFlipped: boolean
+  sureGambleFlipped: boolean,
+  opts?: { defianceSymbol?: ChaosToken; ritualCandlesCount?: number; skullPaidZero?: boolean }
 ): TokenEvaluation {
   // Check Necronomicon (01009) Elder Sign override
   const hasNecronomicon = inv.threatArea.some(
@@ -140,6 +162,17 @@ export function evaluateChaosToken(
       autoSucceed: false,
       drawAnother: false,
       description: "The Necronomicon turns Elder Sign into Auto-Fail!",
+    };
+  }
+
+  // Defiance (02190): ignore chosen symbol token's effects and treat as 0
+  if (opts?.defianceSymbol && token === opts.defianceSymbol) {
+    return {
+      modifier: 0,
+      autoFail: false,
+      autoSucceed: false,
+      drawAnother: false,
+      description: `Defiance ignores [${formatToken(token)}] effects (0).`,
     };
   }
 
@@ -173,9 +206,18 @@ export function evaluateChaosToken(
 
   const hard = isHardOrExpert(state.difficulty);
   const scenario = state.scenario.id;
+  const invCode = inv.card.canonicalCode || inv.card.code;
+  const isJim = invCode === "02004";
+  const candles =
+    opts?.ritualCandlesCount ??
+    inv.assets.filter((a) => a.card.canonicalCode === "02029").length;
 
   const applyMod = (raw: number) => {
     let mod = raw;
+    if (token === "skull" && (isJim || opts?.skullPaidZero)) mod = 0;
+    if (candles > 0 && (token === "skull" || token === "cultist" || token === "tablet" || token === "elder_thing")) {
+      mod += candles;
+    }
     if (sureGambleFlipped && mod < 0) mod = Math.abs(mod);
     if (isEvadingHuntingNightgaunt && mod < 0) mod = mod * 2;
     return mod;
@@ -393,6 +435,452 @@ export function evaluateChaosToken(
     }
   }
 
+  // ==================== THE DUNWICH LEGACY ====================
+
+  // I-A: Extracurricular Activity (02041)
+  if (scenario === "extracurricular_activity") {
+    if (token === "skull") {
+      const m = hard ? -2 : -1;
+      const mill = hard ? 5 : 3;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. If you fail, discard the top ${mill} cards of your deck.`,
+        onFailEffect: { millDeck: mill },
+      };
+    }
+    if (token === "cultist") {
+      const big = inv.discard.length >= 10;
+      const m = big ? (hard ? -5 : -3) : -1;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (${big ? "10+ cards in discard" : "<10 cards in discard"}).`,
+      };
+    }
+    if (token === "elder_thing") {
+      const mill = hard ? 3 : 2;
+      const top = inv.deck.slice(0, mill);
+      const totalCost = top.reduce((s, c) => s + (c.card.cost ?? 0), 0);
+      return {
+        modifier: applyMod(-totalCost),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(-totalCost)}. Discard top ${mill} cards of your deck (cost sum ${totalCost}).`,
+        onFailEffect: { millDeck: mill },
+      };
+    }
+  }
+
+  // I-B: The House Always Wins (02062)
+  if (scenario === "the_house_always_wins") {
+    if (token === "skull") {
+      const m = hard ? -3 : -2;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. May spend ${hard ? 3 : 2} resources to treat as 0 instead.`,
+      };
+    }
+    if (token === "cultist") {
+      return hard
+        ? {
+            modifier: applyMod(-3),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-3)}. If you fail, discard 3 resources.`,
+            onFailEffect: { loseResources: 3 },
+          }
+        : {
+            modifier: applyMod(-3),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-3)}. If you succeed, gain 3 resources.`,
+            immediateEffect: { gainResources: 3 },
+          };
+    }
+    if (token === "tablet") {
+      return hard
+        ? {
+            modifier: applyMod(-2),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-2)}. Discard 3 resources.`,
+            immediateEffect: { loseResources: 3 },
+          }
+        : {
+            modifier: applyMod(-2),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-2)}. If you fail, discard 3 resources.`,
+            onFailEffect: { loseResources: 3 },
+          };
+    }
+  }
+
+  // II: The Miskatonic Museum (02118)
+  if (scenario === "the_miskatonic_museum") {
+    const hhHere = state.enemies.some((e) => e.card.canonicalCode === "02141" && e.locationId === inv.locationId);
+    if (token === "skull") {
+      const m = hard ? (hhHere ? -4 : -2) : (hhHere ? -3 : -1);
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}${hhHere ? " (Hunting Horror at your location)" : ""}.`,
+      };
+    }
+    if (token === "cultist") {
+      const m = hard ? -3 : -1;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. If you fail, search encounter deck/discard/void for Hunting Horror and spawn it at your location.`,
+        onFailEffect: { spawnHuntingHorror: true },
+      };
+    }
+    if (token === "tablet") {
+      return hard
+        ? {
+            modifier: applyMod(-4),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: hhHere
+              ? `${applyMod(-4)}. Hunting Horror immediately attacks you!`
+              : `${applyMod(-4)}.`,
+            immediateEffect: hhHere ? { huntingHorrorAttack: true } : undefined,
+          }
+        : {
+            modifier: applyMod(-2),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-2)}. Return 1 of your clues to your location.`,
+            immediateEffect: { returnClueToLoc: true },
+          };
+    }
+    if (token === "elder_thing") {
+      const m = hard ? -5 : -3;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. If you fail, discard an asset you control.`,
+        onFailEffect: { discardAsset: true },
+      };
+    }
+  }
+
+  // III: The Essex County Express (02159)
+  if (scenario === "essex_county_express") {
+    const agStage = state.scenario.agendaDeck[state.scenario.agendaIndex]?.stage ?? 1;
+    if (token === "skull") {
+      const m = -(agStage + (hard ? 1 : 0));
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (Agenda ${agStage}${hard ? " + 1" : ""}).`,
+      };
+    }
+    if (token === "cultist") {
+      return hard
+        ? {
+            modifier: 0,
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: true,
+            description: "Reveal another token. If you fail on your turn, lose all actions and end turn.",
+            onFailEffect: { endTurnLoseActions: true },
+          }
+        : {
+            modifier: applyMod(-1),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-1)}. If you fail on your turn, lose all actions and end turn.`,
+            onFailEffect: { endTurnLoseActions: true },
+          };
+    }
+    if (token === "tablet") {
+      return hard
+        ? {
+            modifier: applyMod(-4),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-4)}. Add 1 doom to each Cultist enemy in play.`,
+            immediateEffect: { placeDoomAllCultists: 1 },
+          }
+        : {
+            modifier: applyMod(-2),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-2)}. Add 1 doom to nearest Cultist enemy.`,
+            immediateEffect: { placeDoomNearestCultist: 1 },
+          };
+    }
+    if (token === "elder_thing") {
+      return {
+        modifier: applyMod(-3),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: hard
+          ? `${applyMod(-3)}. If you fail, discard 1 card from hand per point failed by.`
+          : `${applyMod(-3)}. If you fail, discard 1 card from hand.`,
+        onFailEffect: { discardHand: 1 },
+      };
+    }
+  }
+
+  // IV: Blood on the Altar (02195)
+  if (scenario === "blood_on_the_altar") {
+    const emptyLocs = state.locations.filter((l) => !l.underneathCard && l.id !== "02201" && l.id !== "02214").length;
+    if (token === "skull") {
+      const m = hard ? -emptyLocs : -Math.min(4, emptyLocs);
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (${emptyLocs} locations with no card underneath${hard ? "" : ", max -4"}).`,
+      };
+    }
+    if (token === "cultist") {
+      const m = hard ? -4 : -2;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. If you fail, add 1 clue to your location.`,
+        onFailEffect: { addClueToLoc: 1 },
+      };
+    }
+    if (token === "tablet") {
+      const inHidden = inv.locationId === "02214";
+      return {
+        modifier: applyMod(hard ? -3 : -2),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: hard || inHidden,
+        description: hard
+          ? `${applyMod(-3)}. Reveal another token.`
+          : `${applyMod(-2)}.${inHidden ? " In Hidden Chamber: reveal another token!" : ""}`,
+      };
+    }
+    if (token === "elder_thing") {
+      return hard
+        ? {
+            modifier: applyMod(-3),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-3)}. Place 1 doom on the current agenda.`,
+            immediateEffect: { placeDoomAgenda: 1 },
+          }
+        : {
+            modifier: applyMod(-3),
+            autoFail: false,
+            autoSucceed: false,
+            drawAnother: false,
+            description: `${applyMod(-3)}. If you fail, place 1 doom on the current agenda.`,
+            onFailEffect: { placeDoomAgenda: 1 },
+          };
+    }
+  }
+
+  // V: Undimensioned and Unseen (02236)
+  if (scenario === "undimensioned_and_unseen") {
+    const broods = state.enemies.filter((e) => e.card.canonicalCode === "02255").length;
+    if (token === "skull") {
+      const m = -(broods * (hard ? 2 : 1));
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (${broods} Brood of Yog-Sothoth in play).`,
+      };
+    }
+    if (token === "cultist") {
+      return {
+        modifier: 0,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: true,
+        description: hard
+          ? "Reveal another token. If you fail, take 1 damage and 1 horror."
+          : "Reveal another token. If you fail, take 1 horror.",
+        onFailEffect: hard ? { damage: 1, horror: 1 } : { horror: 1 },
+      };
+    }
+    if (token === "tablet") {
+      const hasBroodClue = state.enemies.some((e) => e.card.canonicalCode === "02255" && (e.clues ?? 0) > 0);
+      if (hard && !hasBroodClue) {
+        return {
+          modifier: 0,
+          autoFail: true,
+          autoSucceed: false,
+          drawAnother: false,
+          description: "No clues on Brood to remove — automatically fail!",
+        };
+      }
+      const m = hasBroodClue ? 0 : -4;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: hasBroodClue
+          ? "0 (remove clues from a Brood of Yog-Sothoth)."
+          : `${applyMod(-4)} (no clues on Brood).`,
+        immediateEffect: hasBroodClue ? { removeBroodCluesOrPenalty: true } : undefined,
+      };
+    }
+    if (token === "elder_thing") {
+      const m = hard ? -5 : -3;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}. During attack/evade vs Brood, it immediately attacks you.`,
+        immediateEffect: { broodAttack: true },
+      };
+    }
+  }
+
+  // VI: Where Doom Awaits (02274)
+  if (scenario === "where_doom_awaits") {
+    const loc = state.locations.find((l) => l.id === inv.locationId);
+    const altered = Boolean(loc && (loc.card.traits || "").toLowerCase().includes("altered"));
+    if (token === "skull") {
+      const m = hard ? (altered ? -5 : -2) : (altered ? -3 : -1);
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}${altered ? " (Altered location)" : ""}.`,
+      };
+    }
+    if (token === "cultist") {
+      return {
+        modifier: 0,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: true,
+        description: "Reveal another token. Cancel effects & icons of committed skill cards.",
+        immediateEffect: { cancelSkillCards: true },
+      };
+    }
+    if (token === "tablet") {
+      const ag2 = (state.scenario.agendaDeck[state.scenario.agendaIndex]?.stage ?? 1) >= 2;
+      if (hard && ag2) {
+        return {
+          modifier: 0,
+          autoFail: true,
+          autoSucceed: false,
+          drawAnother: false,
+          description: "Agenda 2: Automatically fail!",
+        };
+      }
+      const m = hard ? -3 : (ag2 ? -4 : -2);
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}${ag2 ? " (Agenda 2)" : ""}.`,
+      };
+    }
+    if (token === "elder_thing") {
+      const mill = hard ? 3 : 2;
+      const totalCost = inv.deck.slice(0, mill).reduce((s, c) => s + (c.card.cost ?? 0), 0);
+      return {
+        modifier: applyMod(-totalCost),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(-totalCost)}. Discard top ${mill} cards of deck (cost sum ${totalCost}).`,
+        onFailEffect: { millDeck: mill },
+      };
+    }
+  }
+
+  // VII: Lost in Time and Space (02311)
+  if (scenario === "lost_in_time_and_space") {
+    const extradim = state.locations.filter((l) => (l.card.traits || "").toLowerCase().includes("extradimensional")).length;
+    if (token === "skull") {
+      const m = hard ? -extradim : -Math.min(5, extradim);
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (${extradim} Extradimensional location(s)${hard ? "" : ", max -5"}).`,
+      };
+    }
+    if (token === "cultist") {
+      return {
+        modifier: 0,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: true,
+        description: hard
+          ? "Reveal another token. After test, discard encounter cards until a location, put it in play & move there."
+          : "Reveal another token. If you fail, discard encounter cards until a location, put it in play & move there.",
+        immediateEffect: hard ? { wormholeMove: true } : undefined,
+        onFailEffect: !hard ? { wormholeMove: true } : undefined,
+      };
+    }
+    if (token === "tablet") {
+      const yog = state.enemies.some((e) => e.card.canonicalCode === "02323");
+      const m = hard ? -5 : -3;
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)}${yog ? ". Yog-Sothoth attacks you after this test!" : "."}`,
+        immediateEffect: yog ? { yogAttack: true } : undefined,
+      };
+    }
+    if (token === "elder_thing") {
+      const loc = state.locations.find((l) => l.id === inv.locationId);
+      const shroud = loc?.card.shroud ?? 0;
+      const m = -(shroud * (hard ? 2 : 1));
+      return {
+        modifier: applyMod(m),
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `${applyMod(m)} (${hard ? "2× " : ""}location shroud ${shroud}). If you fail & Extradimensional, discard it.`,
+        onFailEffect: { discardExtradimensional: true },
+      };
+    }
+  }
+
   return {
     modifier: 0,
     autoFail: false,
@@ -463,10 +951,22 @@ export function evaluateElderSign(state: GameState, inv: InvestigatorState): Tok
           : "Wendy Elder Sign: +0.",
       };
     }
-    case "02001": // Zoey Samaras
-      return { modifier: 1, autoFail: false, autoSucceed: false, drawAnother: false, description: "Zoey Elder Sign: +1." };
+    case "02001": // Zoey Samaras: +1. If successful during an attack, +1 damage.
+      return {
+        modifier: 1,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: "Zoey Elder Sign: +1. If successful during an attack, deal +1 damage.",
+      };
     case "02002": // Rex Murphy: +2. You may instead choose to automatically fail to draw 3 cards.
-      return { modifier: 2, autoFail: false, autoSucceed: false, drawAnother: false, description: "Rex Elder Sign: +2." };
+      return {
+        modifier: 2,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: "Rex Elder Sign: +2 (or auto-fail to draw 3 cards).",
+      };
     case "02003": // Jenny Barnes: +1 for each resource
       return {
         modifier: Math.min(10, inv.resources),
@@ -475,10 +975,34 @@ export function evaluateElderSign(state: GameState, inv: InvestigatorState): Tok
         drawAnother: false,
         description: `Jenny Elder Sign: +${inv.resources} (resources).`,
       };
-    case "02004": // Jim Culver
-      return { modifier: 1, autoFail: false, autoSucceed: false, drawAnother: false, description: "Jim Elder Sign: +1." };
-    case "02005": // "Ashcan" Pete
-      return { modifier: 2, autoFail: false, autoSucceed: false, drawAnother: false, description: "Pete Elder Sign: +2." };
+    case "02004": // Jim Culver: +1 (or treat as Skull)
+      return { modifier: 1, autoFail: false, autoSucceed: false, drawAnother: false, description: "Jim Elder Sign: +1 (may treat as Skull)." };
+    case "02005": // "Ashcan" Pete: +2. Ready Duke.
+      return {
+        modifier: 2,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: "Pete Elder Sign: +2. Ready Duke.",
+        immediateEffect: { readyDuke: true },
+      };
+    case "03001": // Mark Harrigan: +1 for each damage on Mark
+      return {
+        modifier: inv.damage,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: `Mark Elder Sign: +${inv.damage} (damage on Mark).`,
+      };
+    case "12001": // Daniela Reyes: +1. Deal 1 damage to an enemy at your location.
+      return {
+        modifier: 1,
+        autoFail: false,
+        autoSucceed: false,
+        drawAnother: false,
+        description: "Daniela Elder Sign: +1. Deal 1 damage to an enemy at your location.",
+        immediateEffect: { dealDamageHere: 1 },
+      };
     case "04004": // Father Mateo: Automatically succeed, draw 1 card and gain 1 resource, take 1 additional action
       return {
         modifier: 0,
@@ -535,17 +1059,134 @@ export function getScenarioReferenceLines(scenarioId: string, diff: Difficulty):
           { token: "tablet", text: "-3. If you fail, place 1 of your clues on your location." },
         ];
   }
+  if (scenarioId === "tentacles") {
+    return hard
+      ? [
+          { token: "skull", text: "-3. If you fail, search encounter deck & discard for a Monster enemy and draw it." },
+          { token: "cultist", text: "-4. Place 2 doom on the nearest enemy." },
+          { token: "tablet", text: "-5. If there is a Monster enemy at your location, take 1 damage and 1 horror." },
+          { token: "elder_thing", text: "-7. If there is an Ancient One enemy in play, reveal another token." },
+        ]
+      : [
+          { token: "skull", text: "-X. X is the number of Monster enemies in play." },
+          { token: "cultist", text: "-2. Place 1 doom on the nearest enemy." },
+          { token: "tablet", text: "-3. If there is a Monster enemy at your location, take 1 damage." },
+          { token: "elder_thing", text: "-5. If there is an Ancient One enemy in play, reveal another token." },
+        ];
+  }
+  // Dunwich Legacy scenarios
+  if (scenarioId === "extracurricular_activity") {
+    return hard
+      ? [
+          { token: "skull", text: "-2. If you fail, discard the top 5 cards of your deck." },
+          { token: "cultist", text: "-1 (-5 instead if 10+ cards in discard)." },
+          { token: "elder_thing", text: "-X. Discard top 3 cards; X = total printed cost." },
+        ]
+      : [
+          { token: "skull", text: "-1. If you fail, discard the top 3 cards of your deck." },
+          { token: "cultist", text: "-1 (-3 instead if 10+ cards in discard)." },
+          { token: "elder_thing", text: "-X. Discard top 2 cards; X = total printed cost." },
+        ];
+  }
+  if (scenarioId === "the_house_always_wins") {
+    return hard
+      ? [
+          { token: "skull", text: "-3. May spend 3 resources to treat as 0." },
+          { token: "cultist", text: "-3. If you fail, discard 3 resources." },
+          { token: "tablet", text: "-2. Discard 3 resources." },
+        ]
+      : [
+          { token: "skull", text: "-2. May spend 2 resources to treat as 0." },
+          { token: "cultist", text: "-3. If you succeed, gain 3 resources." },
+          { token: "tablet", text: "-2. If you fail, discard 3 resources." },
+        ];
+  }
+  if (scenarioId === "the_miskatonic_museum") {
+    return hard
+      ? [
+          { token: "skull", text: "-2 (-4 if Hunting Horror is at your location)." },
+          { token: "cultist", text: "-3. If you fail, spawn Hunting Horror at your location." },
+          { token: "tablet", text: "-4. If Hunting Horror is at your location, it attacks you." },
+          { token: "elder_thing", text: "-5. If you fail, discard an asset you control." },
+        ]
+      : [
+          { token: "skull", text: "-1 (-3 if Hunting Horror is at your location)." },
+          { token: "cultist", text: "-1. If you fail, spawn Hunting Horror at your location." },
+          { token: "tablet", text: "-2. Return 1 of your clues to your location." },
+          { token: "elder_thing", text: "-3. If you fail, discard an asset you control." },
+        ];
+  }
+  if (scenarioId === "essex_county_express") {
+    return hard
+      ? [
+          { token: "skull", text: "-X. X is current Agenda # + 1." },
+          { token: "cultist", text: "Reveal another token. On fail during your turn, end turn." },
+          { token: "tablet", text: "-4. Add 1 doom to each Cultist enemy in play." },
+          { token: "elder_thing", text: "-3. On fail, discard 1 card per point failed by." },
+        ]
+      : [
+          { token: "skull", text: "-X. X is current Agenda #." },
+          { token: "cultist", text: "-1. On fail during your turn, end turn." },
+          { token: "tablet", text: "-2. Add 1 doom to nearest Cultist enemy." },
+          { token: "elder_thing", text: "-3. On fail, discard 1 card from hand." },
+        ];
+  }
+  if (scenarioId === "blood_on_the_altar") {
+    return hard
+      ? [
+          { token: "skull", text: "-1 per location with no card underneath." },
+          { token: "cultist", text: "-4. On fail, add 1 clue to your location." },
+          { token: "tablet", text: "-3. Reveal another token." },
+          { token: "elder_thing", text: "-3. Place 1 doom on the agenda." },
+        ]
+      : [
+          { token: "skull", text: "-1 per location with no card underneath (max -4)." },
+          { token: "cultist", text: "-2. On fail, add 1 clue to your location." },
+          { token: "tablet", text: "-2. If in Hidden Chamber, reveal another token." },
+          { token: "elder_thing", text: "-3. On fail, place 1 doom on the agenda." },
+        ];
+  }
+  if (scenarioId === "undimensioned_and_unseen") {
+    return hard
+      ? [
+          { token: "skull", text: "-2 per Brood of Yog-Sothoth in play." },
+          { token: "cultist", text: "Reveal another token. On fail, take 1 dmg & 1 hor." },
+          { token: "tablet", text: "0. Remove clues from a Brood, or auto-fail." },
+          { token: "elder_thing", text: "-5. Attacking/evading Brood triggers immediate attack." },
+        ]
+      : [
+          { token: "skull", text: "-1 per Brood of Yog-Sothoth in play." },
+          { token: "cultist", text: "Reveal another token. On fail, take 1 horror." },
+          { token: "tablet", text: "0. Remove clues from a Brood, or -4." },
+          { token: "elder_thing", text: "-3. Attacking/evading Brood triggers immediate attack." },
+        ];
+  }
+  if (scenarioId === "where_doom_awaits") {
+    return hard
+      ? [
+          { token: "skull", text: "-2 (-5 at an Altered location)." },
+          { token: "cultist", text: "Reveal another token. Cancel committed skill cards." },
+          { token: "tablet", text: "-3 (auto-fail during Agenda 2)." },
+          { token: "elder_thing", text: "-X. Discard top 3 cards; X = total printed cost." },
+        ]
+      : [
+          { token: "skull", text: "-1 (-3 at an Altered location)." },
+          { token: "cultist", text: "Reveal another token. Cancel committed skill cards." },
+          { token: "tablet", text: "-2 (-4 during Agenda 2)." },
+          { token: "elder_thing", text: "-X. Discard top 2 cards; X = total printed cost." },
+        ];
+  }
   return hard
     ? [
-        { token: "skull", text: "-3. If you fail, search encounter deck & discard for a Monster enemy and draw it." },
-        { token: "cultist", text: "-4. Place 2 doom on the nearest enemy." },
-        { token: "tablet", text: "-5. If there is a Monster enemy at your location, take 1 damage and 1 horror." },
-        { token: "elder_thing", text: "-7. If there is an Ancient One enemy in play, reveal another token." },
+        { token: "skull", text: "-1 per Extradimensional location in play." },
+        { token: "cultist", text: "Reveal another token. Discard until location & move there." },
+        { token: "tablet", text: "-5. If Yog-Sothoth is in play, it attacks you." },
+        { token: "elder_thing", text: "-X (2× shroud). On fail, discard Extradimensional location." },
       ]
     : [
-        { token: "skull", text: "-X. X is the number of Monster enemies in play." },
-        { token: "cultist", text: "-2. Place 1 doom on the nearest enemy." },
-        { token: "tablet", text: "-3. If there is a Monster enemy at your location, take 1 damage." },
-        { token: "elder_thing", text: "-5. If there is an Ancient One enemy in play, reveal another token." },
+        { token: "skull", text: "-1 per Extradimensional location in play (max -5)." },
+        { token: "cultist", text: "Reveal another token. On fail, discard until location & move there." },
+        { token: "tablet", text: "-3. If Yog-Sothoth is in play, it attacks you." },
+        { token: "elder_thing", text: "-X (shroud). On fail, discard Extradimensional location." },
       ];
 }

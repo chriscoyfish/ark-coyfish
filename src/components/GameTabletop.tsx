@@ -6,14 +6,14 @@ import { ArkhamCard, GameAction, GameState, PhaseId } from "@/engine/types";
 import { getActClueThreshold, getActiveInvestigators, getCurrentAct } from "@/engine/queries";
 import { canAdvanceAct } from "@/engine/helpers";
 import { TopBar } from "./TopBar";
-import { AgendaActPanel } from "./AgendaActPanel";
+import { ScenarioDecksStrip } from "./AgendaActPanel";
 import { LocationMap } from "./LocationMap";
 import { InvestigatorPanel } from "./InvestigatorPanel";
 import { GameLog } from "./GameLog";
 import { PromptOverlay } from "./PromptModals";
 import { CardInspectorModal } from "./CardInspectorModal";
 import { CardThumbnail, getCardImageUrl, prefetchCardImages } from "./CardVisual";
-import { CampaignLogModal, ChaosBagModal, RulesModal } from "./ReferenceModals";
+import { CampaignLogModal, ChaosBagModal, EncounterDiscardModal, RulesModal } from "./ReferenceModals";
 import { ArtDecoCorner, ClueChit, SkullTokenSvg, toRoman } from "./ArkhamSymbols";
 
 function PhaseEmblem({ phase }: { phase: PhaseId }) {
@@ -39,7 +39,7 @@ export function GameTabletop({
   const [inspectState, setInspectState] = useState<{ card: ArkhamCard; defaultBack: boolean } | null>(null);
   const [showAssist, setShowAssist] = useState(false);
   const [showChronicle, setShowChronicle] = useState(false);
-  const [openModal, setOpenModal] = useState<"bag" | "log" | "rules" | null>(null);
+  const [openModal, setOpenModal] = useState<"bag" | "log" | "rules" | "encounterDiscard" | null>(null);
   const [dismissedPhaseEventId, setDismissedPhaseEventId] = useState<number>(
     () => state.phaseEvents?.[state.phaseEvents.length - 1]?.id ?? 0
   );
@@ -103,6 +103,8 @@ export function GameTabletop({
         canUndo={canUndo}
         showAssist={showAssist}
         showChronicle={showChronicle}
+        dispatch={dispatch}
+        onInspect={handleInspect}
         onUndo={onUndo}
         onToggleAssist={() => setShowAssist((s) => !s)}
         onToggleChronicle={() => setShowChronicle((v) => !v)}
@@ -133,12 +135,10 @@ export function GameTabletop({
             </button>
           )}
 
-          <div className="relative z-10 grid grid-cols-1 gap-4 lg:grid-cols-[232px_minmax(0,1fr)]">
-            <AgendaActPanel
+          <div className="relative z-10">
+            <ScenarioDecksStrip
               state={state}
-              showAssist={showAssist}
-              dispatch={dispatch}
-              onInspect={handleInspect}
+              onOpenEncounterDiscard={() => setOpenModal("encounterDiscard")}
             />
             <LocationMap
               state={state}
@@ -292,6 +292,13 @@ export function GameTabletop({
       {openModal === "bag" && <ChaosBagModal state={state} onClose={() => setOpenModal(null)} />}
       {openModal === "log" && <CampaignLogModal state={state} onClose={() => setOpenModal(null)} />}
       {openModal === "rules" && <RulesModal onClose={() => setOpenModal(null)} />}
+      {openModal === "encounterDiscard" && (
+        <EncounterDiscardModal
+          state={state}
+          onInspect={handleInspect}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
     </div>
   );
 }

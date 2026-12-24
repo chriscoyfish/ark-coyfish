@@ -28,7 +28,20 @@ export type ChaosToken =
 
 export type Difficulty = "easy" | "standard" | "hard" | "expert";
 
-export type ScenarioId = "torch" | "arkham" | "tentacles";
+export type CampaignId = "notz" | "dwl";
+
+export type ScenarioId =
+  | "torch"
+  | "arkham"
+  | "tentacles"
+  | "extracurricular_activity"
+  | "the_house_always_wins"
+  | "the_miskatonic_museum"
+  | "essex_county_express"
+  | "blood_on_the_altar"
+  | "undimensioned_and_unseen"
+  | "where_doom_awaits"
+  | "lost_in_time_and_space";
 
 export type PhaseId =
   | "setup"
@@ -171,10 +184,13 @@ export interface LocationInstance {
   shroudModifier: number;
   gridRow: number;
   gridCol: number;
-  attachments: CardInstance[]; // Obscuring Fog, Locked Door, Barricade
+  attachments: CardInstance[]; // Obscuring Fog, Locked Door, Barricade, Sordid and Silent, Arcane Barrier, etc.
   usedThisGame: boolean;
   usedThisTurn: boolean;
   usedByInvIds: string[];
+  underneathCard?: CardInstance; // Blood on the Altar underneath encounter cards
+  dynamicConnections?: string[]; // Hidden Chamber, etc.
+  locked?: boolean;
 }
 
 export interface EnemyInstance {
@@ -184,11 +200,14 @@ export interface EnemyInstance {
   engagedWith: string | null; // null if unengaged or Massive
   damage: number;
   doom: number;
+  clues?: number; // Brood of Yog-Sothoth
   exhausted: boolean;
   isWeakness: boolean;
   ownerId?: string;
   mindWipedThisPhase?: boolean;
   enteredPlayRound: number;
+  attachments?: CardInstance[]; // Shadow-spawned, Altered Beast, Towering Beasts, Smite the Wicked, Bind Monster
+  attackedInvIdsThisRound?: string[]; // Daniela's Wrench bonus
 }
 
 export interface TreacheryInPlay {
@@ -257,12 +276,20 @@ export interface InvestigatorState {
   rolandUsedThisRound: boolean;
   skidsUsedThisTurn: boolean;
   agnesUsedThisPhase: boolean;
+  danielaUsedThisRound?: boolean;
+  peteUsedThisRound?: boolean;
+  markUsedThisPhase?: boolean;
   frozenInFearUsedThisRound: boolean;
   hospitalDebtsUsedThisRound: number;
   yourHouseUsedThisTurn: boolean;
   quietGladeUsedThisTurn: boolean;
+  hadDrink?: boolean;
+  cannotMoveThisRound?: boolean;
+  sophieFlipped?: boolean;
+  redGlovedSkills?: SkillType[];
   xpEarnedThisScenario: number;
   deckCardCodes: string[]; // persisted across campaign (including upgrades & earned story cards)
+  exiledCardCodes?: string[];
   cardsByCode: Record<string, ArkhamCard>;
 }
 
@@ -272,6 +299,7 @@ export interface SkillTestActionContext {
     | "fight"
     | "evade"
     | "parley_lita"
+    | "parley_story"
     | "locked_door"
     | "treachery"
     | "location_enter"
@@ -279,6 +307,15 @@ export interface SkillTestActionContext {
     | "medical_texts"
     | "act_disrupt"
     | "agenda_willpower"
+    | "museum_door"
+    | "esoteric_formula"
+    | "strange_solution"
+    | "searching_izzie"
+    | "arcane_barrier"
+    | "wings_of_steam"
+    | "expose_weakness"
+    | "liquid_courage"
+    | "brood_move"
     | "custom";
   locationId?: string;
   enemyUid?: string;
@@ -292,19 +329,30 @@ export interface SkillTestActionContext {
   extraDamageOnMargin2?: boolean;
   marginDamage?: boolean; // Shotgun
   shrivellingRisk?: boolean;
+  shrivellingHorror?: number; // 1 for Lv0/3, 2 for Lv5
   blindingLightRisk?: number; // 1 = Lv0, 2 = Lv2
   baseballBatRisk?: boolean;
+  songOfTheDeadBonus?: boolean;
   usesAmmoOrCharge?: boolean;
   usesFlashlight?: boolean;
   burglary?: boolean;
   mindOverMatter?: boolean;
+  useWillpower?: boolean;
+  baseSkillOverride?: number;
+  doubleOrNothing?: boolean;
+  exileOnResolve?: boolean;
+  enchantedEmpowered?: boolean;
+  fireAxePumps?: number;
+  chicagoExtraActions?: number;
+  daringActive?: boolean;
+  defianceSymbol?: ChaosToken;
   skillOverride?: SkillType;
   targetLocationId?: string; // Twisting Paths
   targetInvestigatorId?: string; // Medical Texts
   targetCardCode?: string; // treachery code
   onSuccess?: string;
   onFail?: string;
-  failPerPointKind?: "damage" | "horror" | "clue_drop" | "umordhoth_wrath";
+  failPerPointKind?: "damage" | "horror" | "clue_drop" | "umordhoth_wrath" | "mill_deck" | "lose_action";
   peril?: boolean;
   noChaosToken?: boolean; // Will to Survive / Cunning Distraction
 }
@@ -483,7 +531,11 @@ export type PendingPrompt =
         | "search_pick"
         | "upkeep_discard"
         | "herman_discard"
-        | "wendy_discard";
+        | "wendy_discard"
+        | "pete_ready_discard"
+        | "clover_lounge_ally"
+        | "train_car_discard"
+        | "sac_ally_pick";
       data?: Record<string, unknown>;
       continuation?: Continuation;
     }
@@ -526,7 +578,23 @@ export type PendingPrompt =
         | "guard_dog"
         | "look_what_i_found"
         | "lita_damage"
-        | "fast_window";
+        | "fast_window"
+        | "daniela_counter"
+        | "heroic_rescue"
+        | "flesh_ward"
+        | "zoey_cross"
+        | "let_me_handle_this"
+        | "think_on_your_feet"
+        | "hypnotic_gaze"
+        | "ive_had_worse"
+        | "maleson_cancel"
+        | "if_it_bleeds"
+        | "oops"
+        | "try_and_try_again"
+        | "armitage_discard"
+        | "jewel_of_aureolus"
+        | "yog_sothoth_mill"
+        | "motivational_speech_ally";
       data?: Record<string, unknown>;
       continuation?: Continuation;
     }
@@ -548,6 +616,8 @@ export type PendingPrompt =
       campaignNotesAdded: string[];
       traumaNotes: string[];
       litaAvailable?: boolean;
+      storyAssetOffers?: Array<{ code: string; name: string }>;
+      interludeNotes?: string[];
       nextScenarioId?: ScenarioId;
     };
 
@@ -556,6 +626,8 @@ export interface CampaignLog {
   crossedOutNotes: string[];
   cultistsInterrogated: string[];
   cultistsEscaped: string[];
+  survivedDunwich?: string[];
+  sacrificedToYog?: string[];
   flags: {
     houseBurned?: boolean;
     houseStanding?: boolean;
@@ -567,6 +639,32 @@ export interface CampaignLog {
     umordhothRepelled?: boolean;
     litaSacrificed?: boolean;
     litaOwnerInvId?: string;
+    // Dunwich Legacy flags
+    firstScenarioPlayed?: "extracurricular_activity" | "the_house_always_wins";
+    riceRescued?: boolean;
+    riceKidnapped?: boolean;
+    studentsSaved?: boolean;
+    studentsFailed?: boolean;
+    morganRescued?: boolean;
+    morganKidnapped?: boolean;
+    cheatedAtCloverClub?: boolean;
+    naomiHasBacks?: boolean;
+    armitageSurvived?: boolean;
+    armitageKidnapped?: boolean;
+    necronomiconDestroyed?: boolean;
+    necronomiconKept?: boolean;
+    silasDefeated?: boolean;
+    silasBanished?: boolean;
+    identifiedSolution?: boolean;
+    broodsEscaped?: number;
+    broodRemainingWhenEnded?: number;
+    survivedDunwich?: boolean;
+    sacrificedToYog?: boolean;
+    interlude1Done?: boolean;
+    interlude2Done?: boolean;
+    stoleLuggage?: boolean;
+    yogDefeated?: boolean;
+    closedRift?: boolean;
   };
 }
 
@@ -601,9 +699,24 @@ export interface ScenarioDeckState {
   victoryDisplay: Array<{ code: string; name: string; victory: number; type_code: string; card: ArkhamCard }>;
   resolutionReached?: string;
   northsideUsedThisGame?: boolean;
+  // Dunwich Legacy scenario-specific state
+  exhibitDeck?: LocationInstance[];
+  voidEnemies?: EnemyInstance[];
+  potentialSacrifices?: CardInstance[];
+  sacrificedCards?: CardInstance[];
+  broodSetAside?: EnemyInstance[];
+  divergingPathsSetAside?: LocationInstance[];
+  alteredPathsSetAside?: LocationInstance[];
+  agendaAttachments?: CardInstance[];
+  actAttachments?: CardInstance[];
+  cheated?: boolean;
+  cheatedThisRound?: boolean;
+  terrorFromBeyondCountThisPhase?: number;
+  dynamicGridNextCol?: number;
 }
 
 export interface GameState {
+  campaignId?: CampaignId;
   seed: number;
   rngState: number;
   mode: "campaign" | "standalone";
@@ -611,6 +724,7 @@ export interface GameState {
   strictWindows: boolean;
   round: number;
   phase: PhaseId;
+  actionsCompletedThisPhase?: number;
   activeInvestigatorId: string;
   leadInvestigatorId: string;
   investigators: [InvestigatorState, InvestigatorState];
@@ -649,14 +763,16 @@ export type GameAction =
   | { type: "ACTION_EVADE"; investigatorId: string; enemyUid: string }
   | { type: "ACTION_PLAY_CARD"; investigatorId: string; cardUid: string; targetId?: string; fromDiscard?: boolean }
   | { type: "ACTION_ACTIVATE_ASSET"; investigatorId: string; assetUid: string; abilityIndex?: number; targetId?: string }
-  | { type: "ACTION_ACTIVATE_LOCATION"; investigatorId: string; locationId: string }
+  | { type: "ACTION_ACTIVATE_LOCATION"; investigatorId: string; locationId: string; targetId?: string }
+  | { type: "FAST_ACTIVATE_LOCATION"; investigatorId: string; locationId: string; targetId?: string }
+  | { type: "ACTION_ACTIVATE_ACT"; investigatorId: string }
   | { type: "ACTION_ACTIVATE_THREAT"; investigatorId: string; treacheryUid: string; option?: string }
   | { type: "ACTION_PARLEY_ENEMY"; investigatorId: string; enemyUid: string }
   | { type: "ACTION_SACRIFICE_LITA"; investigatorId: string; enemyUid: string }
   | { type: "ACTION_RESIGN"; investigatorId: string }
   | { type: "ACTION_ADVANCE_ACT"; investigatorId?: string }
-  | { type: "FAST_ACTIVATE_INVESTIGATOR"; investigatorId: string }
-  | { type: "FAST_ACTIVATE_ASSET"; investigatorId: string; assetUid: string; abilityIndex?: number; skill?: SkillType }
+  | { type: "FAST_ACTIVATE_INVESTIGATOR"; investigatorId: string; assetUid?: string }
+  | { type: "FAST_ACTIVATE_ASSET"; investigatorId: string; assetUid: string; abilityIndex?: number; skill?: SkillType; targetId?: string }
   | { type: "FAST_ACTIVATE_THREAT"; investigatorId: string; treacheryUid: string }
   | { type: "FAST_PLAY_EVENT"; investigatorId: string; cardUid: string; targetId?: string; fromDiscard?: boolean }
   // Skill Test Actions
@@ -665,8 +781,8 @@ export type GameAction =
   | { type: "ST_USE_ASSET"; investigatorId: string; assetUid: string; abilityIndex?: number }
   | { type: "ST_FAST_PUMP"; investigatorId: string; assetUid: string; skill: SkillType }
   | { type: "ST_REVEAL_TOKEN" }
-  | { type: "ST_TOKEN_REACTION"; choice: "accept" | "wendy" | "sure_gamble" | "grotesque_pick"; discardUid?: string; keepIndex?: number }
-  | { type: "ST_FAIL_REACTION"; choice: "accept" | "lucky" | "lucky2" | "look_what_i_found"; cardUid?: string }
+  | { type: "ST_TOKEN_REACTION"; choice: "accept" | "wendy" | "sure_gamble" | "grotesque_pick" | "stroke_of_luck" | "rex_elder_fail" | "lucky_dice" | "cheat_act1" | "jim_trumpet" | "skull_pay_zero"; discardUid?: string; keepIndex?: number; targetToken?: ChaosToken }
+  | { type: "ST_FAIL_REACTION"; choice: "accept" | "lucky" | "lucky2" | "look_what_i_found" | "oops"; cardUid?: string }
   | { type: "ST_CLOSE_RESULT" }
   // Damage & Prompts
   | {
@@ -679,7 +795,13 @@ export type GameAction =
   | { type: "CHOOSE_CARDS"; selectedUids: string[] }
   | { type: "SUBMIT_REORDER"; orderedUids: string[] }
   | { type: "RESOLVE_REACTION"; optionId: string }
-  | { type: "PROCEED_RESOLUTION"; addLitaToInvId?: string; upgrades?: Array<{ invId: string; addCode: string; removeCode?: string }> }
+  | {
+      type: "PROCEED_RESOLUTION";
+      addLitaToInvId?: string;
+      storyAssetAssignments?: Record<string, string>;
+      upgrades?: Array<{ invId: string; addCode: string; removeCode?: string }>;
+      exileReplacements?: Array<{ invId: string; addCode: string }>;
+    }
   // Tier 3 Tabletop Assist
   | { type: "ASSIST_ADJUST_RESOURCE"; investigatorId: string; delta: number }
   | { type: "ASSIST_ADJUST_CLUE"; investigatorId: string; delta: number }

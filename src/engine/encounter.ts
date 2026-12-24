@@ -24,20 +24,57 @@ import {
   checkInvestigatorDefeat,
   clearExpiredEffects,
   cloneState,
+  defeatEnemy,
   discardEncounterCard,
   discardRandomFromHand,
+  discoverClues,
   drawEncounterCard,
   drawPlayerCard,
+  millPlayerDeck,
   moveEnemyOneStep,
+  moveInvestigatorToLocation,
+  onEnemyEngagedInvestigator,
   placeDoomOnAgenda,
+  putLocationIntoPlay,
   queueDamageAssignment,
   recordPhaseTransition,
   spendGroupClues,
   spawnEnemyFromCard,
   startSkillTest,
 } from "./helpers";
-import { getCoreCard } from "@/data/notzData";
+import { getBundledCard } from "@/data/cardRegistry";
 import { buildResolutionPrompt } from "./campaign";
+import {
+  DwlHooks,
+  handleDwlEndOfRound,
+  handleDwlEndOfTurn,
+  handleDwlEnemyPhase,
+  isDwlScenario,
+  resolveDwlAgendaAdvance,
+  resolveDwlTreachery,
+} from "./dwlScenarios";
+
+function makeDwlHooks(): DwlHooks {
+  return {
+    discardEncounterCard,
+    drawEncounterCard,
+    spawnEnemyFromCard,
+    queueDamageAssignment,
+    startSkillTest: startSkillTest as DwlHooks["startSkillTest"],
+    moveInvestigatorToLocation,
+    placeDoomOnAgenda,
+    putLocationIntoPlay,
+    discardRandomFromHand,
+    millPlayerDeck,
+    presentEncounterDraw,
+    moveEnemyOneStep,
+    executeEnemyAttack,
+    defeatEnemy,
+    discoverClues,
+    drawPlayerCard,
+    buildResolutionPrompt,
+  };
+}
 
 export function beginMythosPhase(state: GameState): void {
   state.phase = "mythos";
@@ -237,6 +274,11 @@ export function resolveTreacheryRevelation(
   enc: CardInstance,
   continuation: Continuation
 ): void {
+  if (isDwlScenario(state.scenario.id)) {
+    if (resolveDwlTreachery(state, inv, enc, continuation, makeDwlHooks())) {
+      return;
+    }
+  }
   const code = enc.card.canonicalCode || enc.card.code;
   switch (code) {
     case "01135": {
@@ -555,6 +597,26 @@ export function startInvestigatorTurn(state: GameState, invId: string): void {
   state.activeInvestigatorId = invId;
   inv.turnStarted = true;
   inv.turnEnded = false;
+  // Lone Wolf (02188): When your turn begins, if no other invs at location -> gain 1 resource
+  if (inv.assets.some((a) => a.card.canonicalCode === "02188")) {
+    const alone = !state.investigators.some((o) => !o.eliminated && o.id !== inv.id && o.locationId === inv.locationId);
+    if (alone) {
+      inv.resources += 1;
+      addLog(state, "action", `Lone Wolf: ${inv.name} gains 1 resource (${inv.resources}).`, inv.id);
+    }
+  }
+  // Aleksey Saburov (12072): When your turn begins, heal 1 damage or 1 horror from Aleksey
+  for (const a of inv.assets) {
+    if (a.card.canonicalCode === "12072") {
+      if (a.damage > 0) {
+        a.damage -= 1;
+        addLog(state, "action", `Aleksey Saburov heals 1 damage from himself.`, inv.id);
+      } else if (a.horror > 0) {
+        a.horror -= 1;
+        addLog(state, "action", `Aleksey Saburov heals 1 horror from himself.`, inv.id);
+      }
+    }
+  }
   addLog(state, "action", `--- ${inv.name}'s turn (${inv.actionsRemaining} actions${inv.bonusTomeActions ? " + 1 Tome action" : ""}) ---`, inv.id);
 }
 
@@ -619,6 +681,8 @@ export function runEndOfTurnTriggers(state: GameState, invId: string, step: numb
         addLog(state, "mythos", "Umôrdhoth readies at the end of turn!");
       }
     }
+    handleDwlEndOfTurn(state, inv, makeDwlHooks());
+    if (state.pendingPrompt) return;
   }
 
   advanceToNextInvestigatorOrEnemyPhase(state);
@@ -644,6 +708,7 @@ export function beginEnemyPhase(state: GameState): void {
   clearExpiredEffects(state, "phase");
   recordPhaseTransition(state, "enemy", "Enemy Phase", "Hunters move & engaged enemies attack");
   addLog(state, "phase", `=== Round ${state.round}: ENEMY PHASE ===`);
+  handleDwlEnemyPhase(state, makeDwlHooks());
 
   // Step 3.1: Hunter enemies move 1 step toward nearest investigator (Prey tie-break)
   for (const e of state.enemies) {
@@ -815,7 +880,19 @@ export function executeEnemyAttack(
   }
 
   if (exhaustAfter) enemy.exhausted = true;
+  if (!enemy.attackedInvIdsThisRound) enemy.attackedInvIdsThisRound = [];
+  if (!enemy.attackedInvIdsThisRound.includes(inv.id)) enemy.attackedInvIdsThisRound.push(inv.id);
   addLog(state, "combat", `${enemy.card.name} attacks ${inv.name} for ${dmg} dmg / ${hor} hor.`, inv.id);
+
+  // Flesh Ward (60106): cancel 1 dmg or 1 horror from enemy attack
+  const fw = inv.assets.find((a) => a.card.canonicalCode === "60106" && !a.exhausted && a.uses > 0);
+  if (fw && (dmg > 0 || hor > 0)) {
+    fw.exhausted = true;
+    fw.uses -= 1;
+    if (dmg > 0) dmg -= 1;
+    else if (hor > 0) hor -= 1;
+    addLog(state, "combat", `Flesh Ward cancels 1 damage/horror from ${enemy.card.name} (${fw.uses} charges left).`, inv.id);
+  }
 
   if (dmg > 0 || hor > 0) {
     queueDamageAssignment(state, {
@@ -830,6 +907,39 @@ export function executeEnemyAttack(
       isEnemyAttack: true,
       continuation,
     });
+  }
+
+  // Daniela Reyes (12001): After an enemy attacks an investigator at your location, Fight that enemy (once/round)
+  const daniela = state.investigators.find(
+    (o) => !o.eliminated && o.card.canonicalCode === "12001" && !o.danielaUsedThisRound && o.locationId === inv.locationId
+  );
+  if (daniela && getEnemy(state, enemy.uid)) {
+    daniela.danielaUsedThisRound = true;
+    addLog(state, "combat", `Daniela Reyes counter-attacks ${enemy.card.name} (reaction)!`, daniela.id);
+    const wrench = daniela.assets.find((a) => a.card.canonicalCode === "12002");
+    if (wrench) {
+      const prevPrompt = state.pendingPrompt;
+      state.pendingPrompt = null;
+      startSkillTest(state, {
+        investigatorId: daniela.id,
+        skill: "combat",
+        difficulty: enemy.card.enemy_fight ?? 0,
+        difficultyLabel: `Daniela Counter-Attack (Wrench vs ${enemy.card.name})`,
+        bonusSkillValue: 2,
+        context: {
+          kind: "fight",
+          enemyUid: enemy.uid,
+          cardUid: wrench.uid,
+          sourceCardCode: "12002",
+          sourceName: "Daniela's Wrench",
+          baseDamage: 2,
+        },
+      });
+      if (prevPrompt && state.pendingPrompt) {
+        state.promptQueue.push(state.pendingPrompt);
+        state.pendingPrompt = prevPrompt;
+      }
+    }
   }
 }
 
@@ -855,30 +965,42 @@ export function beginUpkeepPhase(state: GameState): void {
   recordPhaseTransition(state, "upkeep", "Upkeep Phase", "Ready cards, draw 1 card & gain 1 resource");
   addLog(state, "phase", `=== Round ${state.round}: UPKEEP PHASE ===`);
 
-  // Step 4.1: Ready all exhausted cards
+  // Step 4.1: Ready all exhausted cards (unless Wracked by Nightmares 02015!)
   for (const inv of getActiveInvestigators(state)) {
-    for (const a of inv.assets) a.exhausted = false;
+    if (!inv.threatArea.some((t) => t.card.canonicalCode === "02015")) {
+      for (const a of inv.assets) a.exhausted = false;
+    }
   }
   for (const e of state.enemies) {
     e.exhausted = false;
   }
   // Immediately re-engage ready unengaged non-Aloof non-Massive enemies at investigators' locations
   for (const e of state.enemies) {
-    if (e.engagedWith || isMassive(e) || isAloof(e)) continue;
+    if (e.engagedWith || isMassive(e) || isAloof(e, state)) continue;
     const invsHere = getActiveInvestigators(state).filter((i) => i.locationId === e.locationId);
     if (invsHere.length > 0) {
       const prey = findPreyTarget(state, e, invsHere);
-      if (prey) e.engagedWith = prey.id;
+      if (prey) {
+        e.engagedWith = prey.id;
+        onEnemyEngagedInvestigator(state, prey, e);
+      }
     }
   }
 
-  // Step 4.2: Each active investigator draws 1 card and gains 1 resource
+  // Step 4.2: Each active investigator draws 1 card and gains 1 resource (+1 for Jenny Barnes; VIP Area/Edge block)
   const order = getPlayerOrder(state);
   for (const invId of order) {
     const inv = getInvestigator(state, invId);
     if (inv.eliminated) continue;
-    inv.resources += 1;
-    drawPlayerCard(state, inv, { source: "Upkeep" });
+    const inVipArea = inv.locationId === "02076";
+    const inEdge = inv.locationId === "02321";
+    const hasDarkHorse = inv.assets.some((a) => a.card.canonicalCode === "02234");
+    if (!inVipArea && !hasDarkHorse) {
+      inv.resources += inv.card.canonicalCode === "02003" ? 2 : 1; // Jenny Barnes collects +1 extra resource!
+    }
+    if (!inVipArea && !inEdge) {
+      drawPlayerCard(state, inv, { source: "Upkeep" });
+    }
     if (state.pendingPrompt) {
       // Weakness modal opened — queue upkeep discard check afterwards
       state.promptQueue.push({
@@ -1022,6 +1144,7 @@ export function runEndOfRoundEffects(state: GameState, step: number): void {
   }
 
   clearExpiredEffects(state, "round");
+  handleDwlEndOfRound(state, makeDwlHooks());
   state.round += 1;
   beginMythosPhase(state);
 }
@@ -1092,6 +1215,11 @@ export function resumeContinuation(state: GameState, cont?: Continuation): void 
 export function resolveAgendaAdvanceEffect(state: GameState, scenarioId: string, stage: number): void {
   const lead = getInvestigator(state, state.leadInvestigatorId);
 
+  if (isDwlScenario(scenarioId as GameState["scenario"]["id"])) {
+    resolveDwlAgendaAdvance(state, scenarioId as GameState["scenario"]["id"], stage, makeDwlHooks());
+    return;
+  }
+
   if (scenarioId === "torch") {
     if (stage === 1) {
       // What's Going On?! -> Lead chooses: each discards 1 random card OR lead takes 2 horror
@@ -1150,7 +1278,7 @@ export function resolveAgendaAdvanceEffect(state: GameState, scenarioId: string,
   if (scenarioId === "arkham") {
     if (stage === 1) {
       // Predator or Prey? -> Spawn The Masked Hunter (01121b) engaged with Prey (Most clues)
-      const maskedHunter = getCoreCard("01121b");
+      const maskedHunter = getBundledCard("01121b");
       spawnEnemyFromCard(state, maskedHunter, lead);
       addLog(state, "mythos", "The Masked Hunter steps out of the shadows!");
       return;
@@ -1205,7 +1333,7 @@ export function resolveAgendaAdvanceEffect(state: GameState, scenarioId: string,
         state.enemies = state.enemies.filter((e) => e.locationId !== "01156");
       }
       const umIdx = state.scenario.setAsideEnemies.findIndex((e) => e.card.canonicalCode === "01157");
-      const umCard = umIdx !== -1 ? state.scenario.setAsideEnemies.splice(umIdx, 1)[0].card : getCoreCard("01157");
+      const umCard = umIdx !== -1 ? state.scenario.setAsideEnemies.splice(umIdx, 1)[0].card : getBundledCard("01157");
       spawnEnemyFromCard(state, umCard, lead, { overrideLocationId: "01156" });
       addLog(state, "mythos", "UMÔRDHOTH, THE DEVOURER BELOW, MANIFESTS AT THE RITUAL SITE!");
     }
@@ -1270,6 +1398,9 @@ export function checkEnemySpawnAndContinue(state: GameState, inv: InvestigatorSt
 
 export function recoverStuckSavedState(state: GameState): GameState {
   const cloned = cloneState(state);
+  if (!cloned.campaignId) {
+    cloned.campaignId = isDwlScenario(cloned.scenario.id) ? "dwl" : "notz";
+  }
 
   // Migrate legacy revealed Parlor (01115) saves where Lita (01117) remained in setAsideCards
   if (cloned.scenario.id === "torch") {

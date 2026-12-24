@@ -153,6 +153,39 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, "02-gathering-tabletop.png"), fullPage: true });
     console.log("[E2E] Entered The Gathering tabletop (verified Chronicle minimized by default, expand & minimize).");
 
+    // Verify TopBar Agenda text LEFT of Agenda image, and Agenda + Act side-by-side next to Phase
+    const topbarLayout = await page.evaluate(() => {
+      const header = document.querySelector("header")?.getBoundingClientRect();
+      const phase = document.querySelector('[data-testid="phase-indicator"]')?.getBoundingClientRect();
+      const agenda = document.querySelector('[data-testid="topbar-agenda"]')?.getBoundingClientRect();
+      const agendaText = document.querySelector('[data-testid="topbar-agenda-text"]')?.getBoundingClientRect();
+      const agendaArt = document.querySelector('[data-testid="topbar-agenda-art"]')?.getBoundingClientRect();
+      const act = document.querySelector('[data-testid="topbar-act"]')?.getBoundingClientRect();
+      return {
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        header,
+        phase,
+        agenda,
+        agendaText,
+        agendaArt,
+        act,
+      };
+    });
+    if (!topbarLayout.agendaText || !topbarLayout.agendaArt || !topbarLayout.agenda || !topbarLayout.act || !topbarLayout.phase) {
+      throw new Error(`Missing TopBar Agenda/Act/Phase elements: ${JSON.stringify(topbarLayout)}`);
+    }
+    if (topbarLayout.agendaText.x + topbarLayout.agendaText.width > topbarLayout.agendaArt.x + 4) {
+      throw new Error(`Expected Agenda text LEFT of Agenda image: text=${JSON.stringify(topbarLayout.agendaText)}, art=${JSON.stringify(topbarLayout.agendaArt)}`);
+    }
+    if (Math.abs(topbarLayout.agenda.y - topbarLayout.act.y) > 30 || topbarLayout.agenda.x + topbarLayout.agenda.width > topbarLayout.act.x + 4) {
+      throw new Error(`Expected Agenda and Act side-by-side in TopBar: agenda=${JSON.stringify(topbarLayout.agenda)}, act=${JSON.stringify(topbarLayout.act)}`);
+    }
+    if (topbarLayout.scrollW > topbarLayout.innerW + 2) {
+      throw new Error(`Horizontal overflow detected at 1440px: scrollWidth=${topbarLayout.scrollW}, innerWidth=${topbarLayout.innerW}`);
+    }
+    console.log("[E2E] Verified TopBar Agenda text LEFT of image, Agenda/Act side-by-side, zero horizontal overflow.");
+
     // 2b. Verify card hover zoom overlay portal
     const firstCard = page.locator('[data-testid="inv-panel-inv1"] .card-frame').first();
     await firstCard.hover();
@@ -833,6 +866,91 @@ async function main() {
       throw new Error(`Expected transition to Midnight Masks after resolution, got header: ${nextHeader}`);
     }
     console.log("[E2E] Verified multi-copy XP upgrades (2x Magnifying Glass) and transition to Midnight Masks.");
+
+    // 13. Verify Encounter Discard Pile viewer (newest-first + card inspection)
+    const discardSave = JSON.parse(JSON.stringify(gatheringSave));
+    discardSave.pendingPrompt = null;
+    discardSave.phase = "investigation";
+    discardSave.activeInvestigatorId = "inv1";
+    discardSave.investigators[0].turnEnded = false;
+    discardSave.investigators[0].actionsRemaining = 3;
+    discardSave.scenario.encounterDiscard = [
+      mkAtt("ed_1", "01160", ""), // Ghoul Minion (older)
+      mkAtt("ed_2", "01168", ""), // Obscuring Fog (newest -> Top!)
+    ];
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, discardSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="encounter-discard-btn"]');
+    const discCountText = await page.locator('[data-testid="encounter-discard-count"]').innerText();
+    if (discCountText.trim() !== "2") {
+      throw new Error(`Expected encounter discard count 2, got: ${discCountText}`);
+    }
+    await page.click('[data-testid="encounter-discard-btn"]');
+    await page.waitForSelector('[data-testid="encounter-discard-modal"]');
+    const discModalText = await page.locator('[data-testid="encounter-discard-modal"]').innerText();
+    if (!discModalText.includes("Obscuring Fog") || !discModalText.includes("Ghoul Minion")) {
+      throw new Error(`Encounter discard modal missing expected cards: ${discModalText}`);
+    }
+    if (discModalText.indexOf("Obscuring Fog") > discModalText.indexOf("Ghoul Minion")) {
+      throw new Error(`Expected newest card (Obscuring Fog) before older card (Ghoul Minion): ${discModalText}`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "13-encounter-discard-viewer.png") });
+    await page.locator('[data-testid="encounter-discard-modal"] button:has-text("Obscuring Fog")').click();
+    await page.waitForSelector('[data-testid="card-inspector-img"]');
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    await page.locator('[data-testid="encounter-discard-modal"] button[aria-label="Close encounter discard pile"]').click();
+    await page.waitForSelector('[data-testid="encounter-discard-modal"]', { state: "hidden" });
+    console.log("[E2E] Verified Encounter Discard Pile viewer (count, newest-first order, card inspect).");
+
+    // 14. Verify Popular Decks + Requested Deck #6515017 (Daniela Reyes) + Dunwich Legacy (Extracurricular Activity)
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.waitForSelector('[data-testid="preset-daniela-rex"]');
+    await page.waitForSelector('[data-testid="popular-deck-1-daniela-6515017"]');
+    await page.click('[data-testid="preset-daniela-rex"]');
+    await page.waitForSelector('[data-testid="deck-preview-1"]', { timeout: 30000 });
+    await page.waitForSelector('[data-testid="deck-preview-2"]', { timeout: 30000 });
+    const d1Preview = await page.locator('[data-testid="deck-preview-1"]').innerText();
+    const d2Preview = await page.locator('[data-testid="deck-preview-2"]').innerText();
+    if (!/Daniela Reyes/i.test(d1Preview) || !d1Preview.includes("#6515017")) {
+      throw new Error(`Expected Daniela Reyes #6515017 in slot 1, got: ${d1Preview}`);
+    }
+    if (!/Rex Murphy/i.test(d2Preview)) {
+      throw new Error(`Expected Rex Murphy in slot 2, got: ${d2Preview}`);
+    }
+    await page.click('[data-testid="campaign-btn-dwl"]');
+    await page.waitForSelector('[data-testid="scenario-btn-extracurricular_activity"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "14-dunwich-daniela-setup.png"), fullPage: true });
+    await page.click('[data-testid="start-campaign-btn"]');
+    await page.waitForSelector('[data-testid="story-dismiss-btn"]');
+    await page.click('[data-testid="story-dismiss-btn"]');
+    await page.click('[data-testid="mulligan-submit-btn"]');
+    await page.click('[data-testid="mulligan-submit-btn"]');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="pick-turn-inv1"]');
+    await page.click('[data-testid="pick-turn-inv1"]');
+    await page.waitForSelector('[data-testid="location-02048"]'); // Miskatonic Quad
+    const dwlBagText = await page.locator('button:has-text("Bag (")').innerText();
+    if (!dwlBagText.includes("15")) {
+      throw new Error(`Expected official Dunwich Standard bag size 15, got: ${dwlBagText}`);
+    }
+    const dwlOverflow = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    if (dwlOverflow.scrollW > dwlOverflow.innerW + 2) {
+      throw new Error(`Horizontal overflow on Dunwich tabletop: ${JSON.stringify(dwlOverflow)}`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "15-dunwich-extracurricular.png"), fullPage: true });
+    console.log("[E2E] Verified Daniela Reyes #6515017 + Dunwich Legacy Extracurricular Activity tabletop.");
 
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);

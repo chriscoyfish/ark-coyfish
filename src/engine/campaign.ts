@@ -12,13 +12,18 @@ import {
   AGENTS_SETS,
   AGENTS_SET_LABELS,
   CHAOS_BAGS,
-  CORE_CARDS_BY_CODE,
-  SCENARIO_LOCATIONS,
-  SCENARIO_META,
-  getBasicWeaknesses,
-  getCoreCard,
-  getEncounterCardsBySet,
+  getEncounterCardsBySet as getCoreEncounterCardsBySet,
 } from "@/data/notzData";
+import {
+  ALL_BUNDLED_CARDS_BY_CODE,
+  ALL_SCENARIO_LOCATIONS,
+  ALL_SCENARIO_META,
+  getAllBasicWeaknesses,
+  getBundledCard,
+  getCampaignForScenario,
+} from "@/data/cardRegistry";
+import { DWL_CHAOS_BAGS } from "@/data/dwlData";
+import { buildDwlResolutionPrompt, isDwlScenario, setupDwlScenarioBoard } from "./dwlScenarios";
 import { addLog, allocUid, pickRandom, shuffle } from "./rng";
 import { getInitialUses } from "./queries";
 import { parseCardFeatures } from "./genericCardParser";
@@ -37,12 +42,12 @@ export function buildCardInstancesFromDeck(
   const permanents: CardInstance[] = [];
 
   for (const code of codes) {
-    const card = cardsByCode[code] || CORE_CARDS_BY_CODE[code];
+    const card = cardsByCode[code] || ALL_BUNDLED_CARDS_BY_CODE[code];
     if (!card) continue;
 
-    // Replace Random Basic Weakness placeholder (01000) with a Core Set basic weakness
+    // Replace Random Basic Weakness placeholder (01000) with a random basic weakness
     if (card.canonicalCode === "01000") {
-      const pool = getBasicWeaknesses();
+      const pool = getAllBasicWeaknesses();
       const chosen = pickRandom(state, pool);
       deck.push({
         uid: allocUid(state, "pc"),
@@ -134,13 +139,20 @@ export function createInvestigatorState(
     rolandUsedThisRound: false,
     skidsUsedThisTurn: false,
     agnesUsedThisPhase: false,
+    danielaUsedThisRound: false,
+    peteUsedThisRound: false,
+    markUsedThisPhase: false,
     frozenInFearUsedThisRound: false,
     hospitalDebtsUsedThisRound: 0,
     yourHouseUsedThisTurn: false,
     quietGladeUsedThisTurn: false,
+    hadDrink: false,
+    cannotMoveThisRound: false,
+    sophieFlipped: false,
     xpEarnedThisScenario: 0,
     deckCardCodes: codes,
-    cardsByCode: { ...CORE_CARDS_BY_CODE, ...loaded.cardsByCode },
+    exiledCardCodes: [],
+    cardsByCode: { ...ALL_BUNDLED_CARDS_BY_CODE, ...loaded.cardsByCode },
   };
 }
 
@@ -150,8 +162,8 @@ function makeLocationInstance(
   code: string,
   revealed = false
 ): LocationInstance {
-  const card = getCoreCard(code);
-  const topo = SCENARIO_LOCATIONS[scenarioId][code];
+  const card = getBundledCard(code);
+  const topo = ALL_SCENARIO_LOCATIONS[scenarioId]?.[code];
   const baseClues = card.clues ?? 0;
   const numInv = state.investigators.length;
   const clues = card.clues_fixed ? baseClues : baseClues * numInv;
@@ -176,7 +188,7 @@ function makeEnemyInstance(
   code: string,
   locationId: string
 ): EnemyInstance {
-  const card = getCoreCard(code);
+  const card = getBundledCard(code);
   return {
     uid: allocUid(state, "en"),
     card,
@@ -187,6 +199,8 @@ function makeEnemyInstance(
     exhausted: false,
     isWeakness: false,
     enteredPlayRound: state.round,
+    attachments: [],
+    attackedInvIdsThisRound: [],
   };
 }
 
@@ -202,34 +216,38 @@ export function createInitialCampaignState(params: {
 }): GameState {
   const seed = params.seed ?? (Date.now() & 0xffffffff);
   const scenarioId = params.startScenarioId ?? "torch";
-  const meta = SCENARIO_META[scenarioId];
+  const campaignId = getCampaignForScenario(scenarioId);
+  const meta = ALL_SCENARIO_META[scenarioId];
   const inv1 = createInvestigatorState("inv1", params.deck1);
   const inv2 = createInvestigatorState("inv2", params.deck2);
   const leadId = params.leadInvestigatorId ?? "inv1";
+  const bagSource = campaignId === "dwl" ? DWL_CHAOS_BAGS : CHAOS_BAGS;
 
   const state: GameState = {
+    campaignId,
     seed,
     rngState: createRngState(seed),
-    mode: params.mode ?? (scenarioId === "torch" ? "campaign" : "standalone"),
+    mode: params.mode ?? (scenarioId === "torch" || scenarioId === "extracurricular_activity" || scenarioId === "the_house_always_wins" ? "campaign" : "standalone"),
     difficulty: params.difficulty,
     strictWindows: params.strictWindows ?? false,
     round: 1,
     phase: "setup",
+    actionsCompletedThisPhase: 0,
     activeInvestigatorId: leadId,
     leadInvestigatorId: leadId,
     investigators: [inv1, inv2],
     locations: [],
     enemies: [],
-    chaosBag: [...CHAOS_BAGS[params.difficulty]] as GameState["chaosBag"],
+    chaosBag: [...bagSource[params.difficulty]] as GameState["chaosBag"],
     scenario: {
       id: scenarioId,
       name: meta.name,
       header: meta.header,
-      referenceCard: getCoreCard(meta.referenceCardCode),
-      agendaDeck: meta.agendaCodes.map(getCoreCard),
+      referenceCard: getBundledCard(meta.referenceCardCode),
+      agendaDeck: meta.agendaCodes.map(getBundledCard),
       agendaIndex: 0,
       agendaDoom: 0,
-      actDeck: meta.actCodes.map(getCoreCard),
+      actDeck: meta.actCodes.map(getBundledCard),
       actIndex: 0,
       actClues: 0,
       encounterDeck: [],
@@ -246,7 +264,9 @@ export function createInitialCampaignState(params: {
       crossedOutNotes: [],
       cultistsInterrogated: [],
       cultistsEscaped: [],
-      flags: scenarioId !== "torch" && params.mode === "standalone" ? { houseBurned: true } : {},
+      survivedDunwich: [],
+      sacrificedToYog: [],
+      flags: campaignId === "notz" && scenarioId !== "torch" && params.mode === "standalone" ? { houseBurned: true } : {},
     },
     completedScenarios: [],
     lastingEffects: [],
@@ -265,9 +285,11 @@ export function createInitialCampaignState(params: {
 }
 
 export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): void {
-  const meta = SCENARIO_META[scenarioId];
+  const meta = ALL_SCENARIO_META[scenarioId];
+  state.campaignId = getCampaignForScenario(scenarioId);
   state.round = 1;
   state.phase = "setup";
+  state.actionsCompletedThisPhase = 0;
   state.enemies = [];
   state.locations = [];
   state.lastingEffects = [];
@@ -277,11 +299,11 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     id: scenarioId,
     name: meta.name,
     header: meta.header,
-    referenceCard: getCoreCard(meta.referenceCardCode),
-    agendaDeck: meta.agendaCodes.map(getCoreCard),
+    referenceCard: getBundledCard(meta.referenceCardCode),
+    agendaDeck: meta.agendaCodes.map(getBundledCard),
     agendaIndex: 0,
     agendaDoom: 0,
-    actDeck: meta.actCodes.map(getCoreCard),
+    actDeck: meta.actCodes.map(getBundledCard),
     actIndex: 0,
     actClues: 0,
     encounterDeck: [],
@@ -318,10 +340,16 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     inv.rolandUsedThisRound = false;
     inv.skidsUsedThisTurn = false;
     inv.agnesUsedThisPhase = false;
+    inv.danielaUsedThisRound = false;
+    inv.peteUsedThisRound = false;
+    inv.markUsedThisPhase = false;
     inv.frozenInFearUsedThisRound = false;
     inv.hospitalDebtsUsedThisRound = 0;
     inv.yourHouseUsedThisTurn = false;
     inv.quietGladeUsedThisTurn = false;
+    inv.hadDrink = false;
+    inv.cannotMoveThisRound = false;
+    inv.sophieFlipped = false;
     inv.xpEarnedThisScenario = 0;
 
     // Build & shuffle deck from persisted deckCardCodes
@@ -331,10 +359,24 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
       inv.deckCardCodes,
       inv.cardsByCode
     );
-    inv.deck = shuffle(state, deck);
+    const startInPlayCodes = new Set(["02014", "03009"]); // Duke & Sophie start in play
+    const remainingDeck: CardInstance[] = [];
+    for (const c of deck) {
+      if (startInPlayCodes.has(c.card.canonicalCode)) {
+        permanents.push(c);
+      } else {
+        remainingDeck.push(c);
+      }
+    }
+    inv.deck = shuffle(state, remainingDeck);
     inv.assets = permanents;
 
-    // In the Thick of It (08125) grants 2 trauma in real game (handled if user adds manually or log note)
+    // Permanent Indebted (02037): start each game with 2 fewer resources
+    const indebtedCount = inv.assets.filter((a) => a.card.canonicalCode === "02037").length;
+    if (indebtedCount > 0) {
+      inv.resources = Math.max(0, inv.resources - 2 * indebtedCount);
+    }
+
     // Apply opening hand (5 cards; weaknesses set aside without resolving and replaced)
     drawOpeningHand(state, inv);
   }
@@ -342,7 +384,9 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
   // Scenario-specific setup
   const setupNotes: string[] = [];
 
-  if (scenarioId === "torch") {
+  if (isDwlScenario(scenarioId)) {
+    setupDwlScenarioBoard(state, scenarioId, setupNotes);
+  } else if (scenarioId === "torch") {
     const study = makeLocationInstance(state, "torch", "01111", true);
     state.locations = [study];
     state.scenario.setAsideLocations = [
@@ -355,7 +399,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     state.scenario.setAsideCards = [
       {
         uid: allocUid(state, "sc"),
-        card: getCoreCard("01117"), // Lita Chantler
+        card: getBundledCard("01117"), // Lita Chantler
         ownerId: "scenario",
         controllerId: "scenario",
         exhausted: false,
@@ -373,7 +417,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     // Build encounter deck from torch + rats + ghouls + striking_fear + ancient_evils + chilling_cold
     const encCards: CardInstance[] = [];
     for (const setCode of ["torch", ...meta.encounterSets]) {
-      for (const c of getEncounterCardsBySet(setCode)) {
+      for (const c of getCoreEncounterCardsBySet(setCode)) {
         const qty = c.quantity ?? 1;
         for (let i = 0; i < qty; i++) {
           encCards.push({
@@ -429,7 +473,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     // Build encounter deck; spawn 1 Acolyte per player count rule (2p => 1 at Southside!)
     const encCards: CardInstance[] = [];
     for (const setCode of meta.encounterSets) {
-      for (const c of getEncounterCardsBySet(setCode)) {
+      for (const c of getCoreEncounterCardsBySet(setCode)) {
         const qty = c.quantity ?? 1;
         for (let i = 0; i < qty; i++) {
           encCards.push({
@@ -472,7 +516,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     if (state.campaignLog.flags.ghoulPriestAlive) {
       encCards.push({
         uid: allocUid(state, "ec"),
-        card: getCoreCard("01116"),
+        card: getBundledCard("01116"),
         ownerId: "encounter",
         controllerId: "encounter",
         exhausted: false,
@@ -516,7 +560,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
 
     const encCards: CardInstance[] = [];
     for (const setCode of [...meta.encounterSets, chosenAgents]) {
-      for (const c of getEncounterCardsBySet(setCode)) {
+      for (const c of getCoreEncounterCardsBySet(setCode)) {
         const qty = c.quantity ?? 1;
         for (let i = 0; i < qty; i++) {
           encCards.push({
@@ -556,7 +600,7 @@ export function setupScenarioBoard(state: GameState, scenarioId: ScenarioId): vo
     if (state.campaignLog.flags.ghoulPriestAlive) {
       encCards.push({
         uid: allocUid(state, "ec"),
-        card: getCoreCard("01116"),
+        card: getBundledCard("01116"),
         ownerId: "encounter",
         controllerId: "encounter",
         exhausted: false,
@@ -677,6 +721,9 @@ export function finalizeMulliganForInvestigator(
 }
 
 export function buildResolutionPrompt(state: GameState, resolutionId: string): NonNullable<GameState["pendingPrompt"]> {
+  if (isDwlScenario(state.scenario.id)) {
+    return buildDwlResolutionPrompt(state, resolutionId);
+  }
   const scenario = state.scenario;
 
   // First add any revealed Victory locations with 0 clues to the Victory Display
@@ -788,7 +835,7 @@ export function buildResolutionPrompt(state: GameState, resolutionId: string): N
     const interrogated: string[] = [];
     const escaped: string[] = [];
     for (const c of uniqueCultistCodes) {
-      const card = getCoreCard(c);
+      const card = getBundledCard(c);
       const inVictory = scenario.victoryDisplay.some((v) => v.code === c);
       if (inVictory) {
         interrogated.push(card.name);

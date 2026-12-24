@@ -1,6 +1,17 @@
 import { ArkhamCard, DeckSlotEntry, FactionCode, LoadedDeck } from "@/engine/types";
-import { CORE_CARDS_BY_CODE } from "@/data/notzData";
+import { ALL_BUNDLED_CARDS_BY_CODE } from "@/data/cardRegistry";
 import { getCardSupportTier } from "@/engine/genericCardParser";
+
+const REPRINT_CANONICAL_MAP: Record<string, string> = {
+  "12020": "01020", // Machete (Ch2 Core reprint)
+  "12025": "01025", // Vicious Blow (Ch2 Core reprint)
+  "12090": "01089", // Guts (Ch2 Core reprint)
+  "01516": "01016",
+  "01520": "01020",
+  "01521": "01021",
+  "01525": "01025",
+  "01589": "01089",
+};
 
 interface RawArkhamDeck {
   id: number;
@@ -69,13 +80,13 @@ let cachedAt = 0;
 const CACHE_TTL_MS = 60 * 60 * 1000;
 
 function normalizeCard(raw: RawArkhamCard): ArkhamCard {
-  const canonicalCode = raw.duplicate_of_code || raw.code;
-  const coreMatch = CORE_CARDS_BY_CODE[canonicalCode];
+  const canonicalCode = raw.duplicate_of_code || REPRINT_CANONICAL_MAP[raw.code] || raw.code;
+  const bundledMatch = ALL_BUNDLED_CARDS_BY_CODE[canonicalCode] || ALL_BUNDLED_CARDS_BY_CODE[raw.code];
   return {
     code: raw.code,
     canonicalCode,
     name: raw.name,
-    subname: raw.subname ?? coreMatch?.subname ?? null,
+    subname: raw.subname ?? bundledMatch?.subname ?? null,
     faction_code: (raw.faction_code || "neutral") as FactionCode,
     faction2_code: (raw.faction2_code as FactionCode) || null,
     type_code: raw.type_code || "asset",
@@ -111,8 +122,8 @@ function normalizeCard(raw: RawArkhamCard): ArkhamCard {
     enemy_damage: raw.enemy_damage ?? null,
     enemy_horror: raw.enemy_horror ?? null,
     victory: raw.victory ?? null,
-    imagesrc: raw.imagesrc ?? coreMatch?.imagesrc ?? null,
-    backimagesrc: raw.backimagesrc ?? coreMatch?.backimagesrc ?? null,
+    imagesrc: raw.imagesrc ?? bundledMatch?.imagesrc ?? null,
+    backimagesrc: raw.backimagesrc ?? bundledMatch?.backimagesrc ?? null,
     is_unique: Boolean(raw.is_unique),
     permanent: Boolean(raw.permanent),
     double_sided: Boolean(raw.double_sided),
@@ -175,7 +186,8 @@ async function getCardMap(): Promise<Map<string, ArkhamCard>> {
 }
 
 async function fetchSingleCard(code: string): Promise<ArkhamCard> {
-  const coreFallback = CORE_CARDS_BY_CODE[code];
+  const bundledFallback = ALL_BUNDLED_CARDS_BY_CODE[code];
+  if (bundledFallback) return bundledFallback;
   try {
     const res = await fetch(`https://arkhamdb.com/api/public/card/${code}.json`, {
       headers: { "User-Agent": "ArkhamCoyfish/1.0" },
@@ -183,12 +195,10 @@ async function fetchSingleCard(code: string): Promise<ArkhamCard> {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
-      if (coreFallback) return coreFallback;
       throw new Error(`Failed to fetch card ${code} (HTTP ${res.status})`);
     }
     return normalizeCard((await res.json()) as RawArkhamCard);
   } catch (err) {
-    if (coreFallback) return coreFallback;
     throw err;
   }
 }
@@ -248,7 +258,7 @@ export async function fetchDeckFromArkhamDB(input: string): Promise<LoadedDeck> 
   const parsed = parseArkhamDbInput(input);
   const [{ deck, resolvedUrl }, cardMap] = await Promise.all([
     fetchRawDeck(parsed.id, parsed.kind),
-    getCardMap().catch(() => new Map<string, ArkhamCard>(Object.entries(CORE_CARDS_BY_CODE))),
+    getCardMap().catch(() => new Map<string, ArkhamCard>(Object.entries(ALL_BUNDLED_CARDS_BY_CODE))),
   ]);
 
   const neededCodes = new Set<string>([deck.investigator_code, ...Object.keys(deck.slots)]);
@@ -256,7 +266,7 @@ export async function fetchDeckFromArkhamDB(input: string): Promise<LoadedDeck> 
 
   const missing: string[] = [];
   for (const code of neededCodes) {
-    const found = cardMap.get(code) || CORE_CARDS_BY_CODE[code];
+    const found = cardMap.get(code) || ALL_BUNDLED_CARDS_BY_CODE[code];
     if (found) {
       cardsByCode[code] = found;
     } else {

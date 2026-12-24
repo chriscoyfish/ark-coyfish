@@ -1,5 +1,5 @@
 import coreCardsJson from "@/data/coreCards.json";
-import { ArkhamCard, Difficulty, FactionCode, LocationSymbol, ScenarioId } from "@/engine/types";
+import { ArkhamCard, Difficulty, FactionCode, LocationSymbol } from "@/engine/types";
 
 export const CORE_CARDS: ArkhamCard[] = coreCardsJson as ArkhamCard[];
 
@@ -40,6 +40,7 @@ export interface LocationTopology {
   unrevealedSymbol?: LocationSymbol;
   connections: LocationSymbol[];
   unrevealedConnections?: LocationSymbol[];
+  connectedIds?: string[];
   connectedToTrait?: string;
   cannotEnterUnrevealed?: boolean;
   gridRow: number;
@@ -50,7 +51,7 @@ export interface LocationTopology {
  * VERIFIED EXACT LOCATION CONNECTION GRAPHS
  * Visually verified against printed ArkhamDB card symbols for Night of the Zealot.
  */
-export const SCENARIO_LOCATIONS: Record<ScenarioId, Record<string, LocationTopology>> = {
+export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>> = {
   // Scenario I: The Gathering
   torch: {
     "01111": {
@@ -246,7 +247,7 @@ export const SCENARIO_LOCATIONS: Record<ScenarioId, Record<string, LocationTopol
 };
 
 export interface ScenarioMeta {
-  id: ScenarioId;
+  id: string;
   header: string;
   name: string;
   referenceCardCode: string;
@@ -257,7 +258,7 @@ export interface ScenarioMeta {
   encounterSets: string[];
 }
 
-export const SCENARIO_META: Record<ScenarioId, ScenarioMeta> = {
+export const SCENARIO_META: Record<string, ScenarioMeta> = {
   torch: {
     id: "torch",
     header: "Scenario I",
@@ -385,18 +386,46 @@ function getAllowedFactions(inv: ArkhamCard): Partial<Record<FactionCode, number
 
 export const CURATED_DECK_PRESETS = [
   {
+    id: "daniela-rex",
+    label: "Daniela Reyes & Rex Murphy (Featured)",
+    description: "Requested Coy TSK Daniela Reyes (#6515017) paired with Dunwich clue-hoover Rex Murphy (#21596)",
+    url1: "https://arkhamdb.com/deck/view/6515017",
+    url2: "https://arkhamdb.com/decklist/view/21596",
+  },
+  {
+    id: "zoey-rex",
+    label: "Zoey & Rex (Dunwich Duo)",
+    description: "Classic Dunwich Legacy pair: Structure Deck Zoey (#21325) & Rex (#21596)",
+    url1: "https://arkhamdb.com/decklist/view/21325",
+    url2: "https://arkhamdb.com/decklist/view/21596",
+  },
+  {
+    id: "jenny-pete",
+    label: "Jenny & \"Ashcan\" Pete (Dunwich Wildcards)",
+    description: "Campaign-Breaker Jenny (#1179) & Broke-ass Pete with Duke (#381)",
+    url1: "https://arkhamdb.com/decklist/view/1179",
+    url2: "https://arkhamdb.com/decklist/view/381",
+  },
+  {
+    id: "mark-agnes",
+    label: "Mark Harrigan & Agnes Baker (Popular)",
+    description: "Sophie Harrigan's Soldier (#2932) & Black Magic Woman Agnes (#100)",
+    url1: "https://arkhamdb.com/decklist/view/2932",
+    url2: "https://arkhamdb.com/decklist/view/100",
+  },
+  {
+    id: "roland-daisy",
+    label: "Roland & Daisy (Better Starters)",
+    description: "Upgraded Core builds: Combat + Tome clue-finding (#33937 & #101)",
+    url1: "https://arkhamdb.com/decklist/view/33937",
+    url2: "https://arkhamdb.com/decklist/view/101",
+  },
+  {
     id: "roland-wendy",
     label: "Roland & Wendy (Core Starters)",
     description: "Classic Guardian/Survivor duo from ArkhamDB starter decklists #1 & #2",
     url1: "https://arkhamdb.com/decklist/view/1",
     url2: "https://arkhamdb.com/decklist/view/2",
-  },
-  {
-    id: "roland-daisy",
-    label: "Roland & Daisy (Better Starters)",
-    description: "Upgraded Core builds: Combat + Tome clue-finding (#33937 & #3)",
-    url1: "https://arkhamdb.com/decklist/view/33937",
-    url2: "https://arkhamdb.com/decklist/view/3",
   },
   {
     id: "agnes-rex",

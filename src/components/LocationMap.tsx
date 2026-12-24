@@ -49,7 +49,7 @@ export function LocationMap({
     !activeInv.eliminated &&
     !activeInv.turnEnded &&
     activeInv.actionsRemaining > 0;
-  const moveTargetIds = new Set(canAct ? getMoveTargets(state, activeInv.locationId).map((l) => l.id) : []);
+  const moveTargetIds = new Set(canAct ? getMoveTargets(state, activeInv.locationId, activeInv).map((l) => l.id) : []);
 
   const maxCol = Math.max(0, ...state.locations.map((l) => l.gridCol));
   const cols = Math.max(3, maxCol + 1);
@@ -59,8 +59,8 @@ export function LocationMap({
   const maxGridW = cols * maxColW + (cols - 1) * gapPx + 20;
 
   const layoutSig = `${expandedMap ? 1 : 0}|${state.locations
-    .map((l) => `${l.id}:${l.gridRow},${l.gridCol}:${l.revealed ? 1 : 0}:${l.attachments.length}`)
-    .join(";")}|${state.enemies.map((e) => `${e.uid}@${e.locationId}:${e.engagedWith ?? ""}`).join(";")}|${state.investigators
+    .map((l) => `${l.id}:${l.gridRow},${l.gridCol}:${l.revealed ? 1 : 0}:${l.attachments.length}:${l.underneathCard ? 1 : 0}:${l.locked ? 1 : 0}`)
+    .join(";")}|${state.enemies.map((e) => `${e.uid}@${e.locationId}:${e.engagedWith ?? ""}:${e.clues ?? 0}`).join(";")}|${state.investigators
     .map((i) => `${i.id}@${i.locationId}`)
     .join(";")}`;
 
@@ -177,6 +177,7 @@ export function LocationMap({
           const hasBarricade = loc.attachments.some((a) => a.card.canonicalCode === "01038");
           const locCards = getLocationDisplayCards(state, loc);
           const specialAction = getLocationSpecialActionLabel(state, loc, activeInv);
+          const fastAction = getLocationFastActionLabel(state, loc, activeInv);
           const artUrl = getCardImageUrl(loc.card, !loc.revealed && Boolean(loc.card.backimagesrc));
 
           return (
@@ -244,6 +245,16 @@ export function LocationMap({
                   {hasLockedDoor && (
                     <span title="Locked Door" className="rounded-sm bg-black/75 p-0.5">
                       <Lock className="h-3.5 w-3.5 text-rose-400" />
+                    </span>
+                  )}
+                  {loc.locked && !hasLockedDoor && (
+                    <span title="Locked Location" className="rounded-sm border border-rose-400/50 bg-black/80 px-1 py-0.5 font-display text-[8px] uppercase text-rose-200">
+                      Locked
+                    </span>
+                  )}
+                  {loc.underneathCard && (
+                    <span title="Face-down card underneath" className="rounded-sm border border-amber-400/60 bg-amber-950/90 px-1 py-0.5 font-display text-[8px] uppercase text-amber-200">
+                      Hidden Card
                     </span>
                   )}
                   {hasBarricade && (
@@ -320,6 +331,7 @@ export function LocationMap({
                             <SkullTokenSvg className="h-2.5 w-2.5" />
                             <span className="truncate max-w-[90px]">{e.card.name}</span>
                             <span>({e.damage}/{getEnemyMaxHealth(state, e)})</span>
+                            {(e.clues ?? 0) > 0 && <span className="text-emerald-300">⚲{e.clues}</span>}
                             {e.doom > 0 && <span className="text-rose-200">☠{e.doom}</span>}
                             {e.exhausted && <span className="text-[#cbb995]">[Exh]</span>}
                           </button>
@@ -334,14 +346,26 @@ export function LocationMap({
                   <div className="space-y-1" data-testid={`location-cards-${loc.id}`}>
                     {locCards.map((att) => {
                       const code = att.card.canonicalCode || att.card.code;
-                      const isStory = code === "01117";
+                      const isStory = ["01117", "02040", "02060", "02061", "02079", "02080", "02138", "02139", "02179", "02217", "02218"].includes(code);
                       const isBarricade = code === "01038";
                       const roleLabel = isStory
-                        ? "Story Ally · Parley"
+                        ? code === "02179"
+                          ? "Story Ally · Rescue"
+                          : ["01117", "02060", "02079", "02080"].includes(code)
+                          ? "Story Ally · Parley"
+                          : "Story Asset"
                         : code === "01174"
                         ? "Locked · Action"
                         : code === "01168"
                         ? "+2 Shroud"
+                        : code === "02011"
+                        ? "Searching · 2 Act"
+                        : code === "02102"
+                        ? "Arcane Barrier"
+                        : code === "02142"
+                        ? "Shadow-spawned"
+                        : code === "02215"
+                        ? "Key"
                         : isBarricade
                         ? "Blocks Non-Elite"
                         : att.card.type_name;
@@ -400,7 +424,15 @@ export function LocationMap({
                       <Hand className="h-2.5 w-2.5" /> {specialAction}
                     </button>
                   )}
-                  {isHere && canAct && canResignAt(state, loc) && (
+                  {isHere && !state.pendingPrompt && !activeInv.eliminated && fastAction && (
+                    <button
+                      onClick={() => dispatch({ type: "FAST_ACTIVATE_LOCATION", investigatorId: activeInv.id, locationId: loc.id })}
+                      className="inline-flex items-center gap-1 rounded-md border border-cyan-400/60 bg-[#0d2d35] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-cyan-100 hover:border-cyan-300"
+                    >
+                      ⚡ {fastAction}
+                    </button>
+                  )}
+                  {isHere && canAct && canResignAt(state, loc, activeInv) && (
                     <button
                       onClick={() => dispatch({ type: "ACTION_RESIGN", investigatorId: activeInv.id })}
                       className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-[#4a3210]/85 px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-amber-100 hover:bg-[#664516]"
@@ -474,12 +506,65 @@ function getLocationSpecialActionLabel(
   if (loc.id === "01156" && state.scenario.actDeck[state.scenario.actIndex]?.canonicalCode === "01148" && inv.clues >= 1) {
     return "Disrupt Ritual";
   }
+  // Searching for Izzie (02011)
+  if (loc.attachments.some((a) => a.card.canonicalCode === "02011") && inv.actionsRemaining >= 2) {
+    return "Find Izzie";
+  }
+  // Dunwich story allies attached to locations
+  const storyAtLoc = loc.attachments.find((a) => ["02060", "02079", "02080", "02179"].includes(a.card.canonicalCode));
+  if (storyAtLoc) {
+    const sCode = storyAtLoc.card.canonicalCode;
+    if (sCode === "02179") return "Rescue Passenger";
+    if (sCode === "02060") return "Parley Jazz";
+    if (sCode === "02079") return "Parley Peter";
+    return "Parley Morgan";
+  }
+  const groupClues = state.investigators.filter((i) => !i.eliminated && i.locationId === loc.id).reduce((s, i) => s + i.clues, 0);
+  if (loc.id === "02051" && inv.actionsRemaining >= 2) return "Heal 1D/1H";
+  if (loc.id === "02052" && groupClues >= 3 * state.investigators.length) return "Rescue Rice";
+  if (loc.id === "02054" && groupClues >= 2 * state.investigators.length) return "Finish (R1)";
+  if (loc.id === "02071" && !loc.usedThisGame && inv.hand.some((c) => (c.card.traits || "").toLowerCase().includes("ally"))) return "Disc Ally→2C";
+  if (loc.id === "02072" && !loc.usedThisGame && inv.resources >= 2) return "Drink (2R)";
+  if (loc.id === "02073" && !loc.usedThisGame && inv.resources >= 2) return "Gamble (2R)";
+  if (loc.id === "02126" && state.scenario.actIndex === 0) return "Break Door";
+  if (loc.id === "02127" && (state.scenario.exhibitDeck?.length ?? 0) > 0 && groupClues >= state.investigators.length) return "Open Exhibit";
+  if (loc.id === "02172" && !state.campaignLog.flags.stoleLuggage) return "Steal (+3R)";
+  if (loc.id === "02174" && inv.resources >= 3 && loc.clues > 0) return "Buy Clue (3R)";
+  if (loc.id === "02207" && inv.resources >= 1) return "Find Item";
+  if (loc.id === "02209" && inv.hand.length > 0) return "Disc→+2R";
+  if (loc.id === "02282" && (state.scenario.divergingPathsSetAside?.length ?? 0) > 0) return "New Path";
+  if (loc.id === "02283" && (state.scenario.alteredPathsSetAside?.length ?? 0) > 0) return "Altered Path";
+  if (loc.id === "02287" && loc.doom > 0) return "Remove Doom";
   return null;
 }
 
-function canResignAt(state: GameState, loc: LocationInstance): boolean {
+function getLocationFastActionLabel(
+  state: GameState,
+  loc: LocationInstance,
+  inv: GameState["investigators"][number]
+): string | null {
+  if (loc.underneathCard && loc.clues === 0 && !loc.usedThisGame) return "Draw Hidden";
+  const hasKey = inv.assets.some((a) => a.card.canonicalCode === "02215");
+  const hc = state.locations.find((l) => l.id === "02214");
+  if (hasKey && hc && (loc.dynamicConnections?.includes("02214") || hc.dynamicConnections?.includes(loc.id))) {
+    return "Unlock Chamber";
+  }
+  const hasBrood = state.enemies.some((e) => e.card.canonicalCode === "02255" && (loc.id === "02242" || e.locationId === loc.id));
+  if (hasBrood && inv.clues >= 1 && !loc.usedThisGame && ["02242", "02244", "02246", "02247", "02248", "02250", "02252", "02253"].includes(loc.id)) {
+    return "Lure Brood";
+  }
+  return null;
+}
+
+function canResignAt(
+  state: GameState,
+  loc: LocationInstance,
+  inv: GameState["investigators"][number]
+): boolean {
   if (state.scenario.id === "torch") return loc.id === "01115" && loc.revealed;
   if (state.scenario.id === "arkham") return true;
   if (state.scenario.id === "tentacles") return loc.id === "01149";
+  if (["02048", "02070", "02077", "02126", "02201", "02242", "02243", "02282"].includes(loc.id)) return true;
+  if (loc.id === "02322" && inv.clues >= 2) return true;
   return false;
 }

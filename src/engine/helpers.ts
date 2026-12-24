@@ -40,7 +40,8 @@ import {
 import { drawTokenFromBag, evaluateChaosToken, formatToken, isSymbolToken } from "./chaosBag";
 import { buildResolutionPrompt } from "./campaign";
 import { parseCardFeatures } from "./genericCardParser";
-import { CORE_CARDS_BY_CODE, getCoreCard } from "@/data/notzData";
+import { ALL_BUNDLED_CARDS_BY_CODE, getBundledCard } from "@/data/cardRegistry";
+import { advanceDwlAct, canAdvanceDwlAct, handleDwlLocationEnter, isDwlScenario } from "./dwlScenarios";
 
 export function cloneState(state: GameState): GameState {
   return structuredClone(state);
@@ -63,6 +64,65 @@ export function recordPhaseTransition(
   });
 }
 
+export function millPlayerDeck(
+  state: GameState,
+  inv: InvestigatorState,
+  count: number
+): CardInstance[] {
+  const milled: CardInstance[] = [];
+  for (let i = 0; i < count; i++) {
+    if (inv.deck.length === 0) break;
+    const c = inv.deck.shift()!;
+    inv.discard.push(c);
+    milled.push(c);
+  }
+  if (milled.length > 0) {
+    addLog(state, "mythos", `${inv.name} discards top ${milled.length} card(s) of deck (${milled.map((c) => c.card.name).join(", ")}).`, inv.id);
+  }
+  checkBeyondTheVeil(state, inv);
+  return milled;
+}
+
+export function checkBeyondTheVeil(state: GameState, inv: InvestigatorState): void {
+  if (inv.deck.length > 0 || inv.eliminated) return;
+  const btvIdx = inv.threatArea.findIndex((t) => t.card.canonicalCode === "02084");
+  if (btvIdx !== -1) {
+    const [btv] = inv.threatArea.splice(btvIdx, 1);
+    discardEncounterCard(state, {
+      uid: btv.uid,
+      card: btv.card,
+      ownerId: "encounter",
+      controllerId: "encounter",
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 0,
+      attachedByUids: [],
+    });
+    addLog(state, "mythos", `BEYOND THE VEIL triggers! ${inv.name}'s deck is empty — takes 10 damage!`, inv.id);
+    queueDamageAssignment(state, {
+      investigatorId: inv.id,
+      damage: 10,
+      horror: 0,
+      directDamage: 0,
+      directHorror: 0,
+      sourceName: "Beyond the Veil",
+      isEnemyAttack: false,
+    });
+  }
+}
+
+export function exileCard(state: GameState, inv: InvestigatorState, cardCode: string, cardName: string): void {
+  if (!inv.exiledCardCodes) inv.exiledCardCodes = [];
+  inv.exiledCardCodes.push(cardCode);
+  const idx = inv.deckCardCodes.indexOf(cardCode);
+  if (idx !== -1) inv.deckCardCodes.splice(idx, 1);
+  addLog(state, "action", `${inv.name} EXILES ${cardName} (removed from deck for the campaign)!`, inv.id);
+}
+
 export function drawPlayerCard(
   state: GameState,
   inv: InvestigatorState,
@@ -70,6 +130,10 @@ export function drawPlayerCard(
 ): CardInstance | null {
   if (inv.eliminated) return null;
   if (inv.deck.length === 0) {
+    if (inv.threatArea.some((t) => t.card.canonicalCode === "02084")) {
+      checkBeyondTheVeil(state, inv);
+      if (inv.eliminated) return null;
+    }
     if (inv.discard.length === 0) {
       addLog(state, "system", `${inv.name}'s deck and discard are empty.`, inv.id);
       return null;
@@ -77,12 +141,12 @@ export function drawPlayerCard(
     inv.deck = shuffle(state, inv.discard);
     inv.discard = [];
     addLog(state, "mythos", `${inv.name}'s deck ran out! Shuffled discard pile into deck and takes 1 horror.`, inv.id);
-    // Rules Reference: take 1 horror when deck empties and reshuffles
     applyDamageOrHorrorImmediate(state, inv, 0, 1, "Empty deck reshuffle");
     if (inv.eliminated) return null;
   }
   const drawn = inv.deck.shift()!;
   addLog(state, "action", `${inv.name} draws ${drawn.card.name}${opts?.source ? ` (${opts.source})` : ""}.`, inv.id);
+  checkBeyondTheVeil(state, inv);
 
   // Weaknesses trigger Revelation immediately (unless Dark Memory which stays in hand!)
   const isWeakness =
@@ -232,6 +296,119 @@ export function resolvePlayerWeakness(
       };
       state.enemies.push(enemy);
       addLog(state, "mythos", `${cardInst.card.name} spawns engaged with ${inv.name}!`, inv.id);
+      return;
+    }
+    case "12003": { // In Harm's Way (Daniela Reyes weakness)
+      inv.threatArea.push({
+        uid: cardInst.uid,
+        card: cardInst.card,
+        investigatorId: inv.id,
+        clues: 0,
+        resources: 0,
+        horror: 0,
+        damage: 0,
+        doom: 0,
+        ownerId: inv.id,
+        usedThisRound: 0,
+      });
+      return;
+    }
+    case "02007": { // Smite the Wicked (Zoey)
+      let found: CardInstance | null = null;
+      while (state.scenario.encounterDeck.length > 0) {
+        const top = state.scenario.encounterDeck.shift()!;
+        if (top.card.type_code === "enemy") {
+          found = top;
+          break;
+        }
+        discardEncounterCard(state, top);
+      }
+      if (found) {
+        const farLoc = [...state.locations].sort(
+          (a, b) =>
+            shortestPathDistance(state, inv.locationId, b.id).distance -
+            shortestPathDistance(state, inv.locationId, a.id).distance
+        )[0];
+        const e = spawnEnemyFromCard(state, found.card, inv, { overrideLocationId: farLoc?.id ?? inv.locationId });
+        if (e) {
+          if (!e.attachments) e.attachments = [];
+          e.attachments.push(cardInst);
+          addLog(state, "mythos", `Smite the Wicked attaches to ${e.card.name} at ${farLoc?.card.name || "far location"}!`, inv.id);
+        }
+      } else {
+        inv.discard.push(cardInst);
+      }
+      return;
+    }
+    case "02009": // Rex's Curse
+    case "02038": // Internal Injury
+    case "02039": { // Chronophobia
+      inv.threatArea.push({
+        uid: cardInst.uid,
+        card: cardInst.card,
+        investigatorId: inv.id,
+        clues: 0,
+        resources: 0,
+        horror: 0,
+        damage: 0,
+        doom: 0,
+        ownerId: inv.id,
+        usedThisRound: 0,
+      });
+      return;
+    }
+    case "02011": { // Searching for Izzie (Jenny)
+      const farLoc = [...state.locations].sort(
+        (a, b) =>
+          shortestPathDistance(state, inv.locationId, b.id).distance -
+          shortestPathDistance(state, inv.locationId, a.id).distance
+      )[0];
+      if (farLoc) {
+        farLoc.attachments.push(cardInst);
+        addLog(state, "mythos", `Searching for Izzie attaches to ${farLoc.card.name}!`, inv.id);
+      } else {
+        inv.discard.push(cardInst);
+      }
+      return;
+    }
+    case "02013": { // Final Rhapsody (Jim Culver)
+      let hits = 0;
+      const drawn: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const tok = drawTokenFromBag(state);
+        drawn.push(formatToken(tok));
+        if (tok === "skull" || tok === "auto_fail") hits += 1;
+      }
+      inv.discard.push(cardInst);
+      addLog(state, "mythos", `Final Rhapsody reveals [${drawn.join(", ")}] — ${hits} hit(s)!`, inv.id);
+      if (hits > 0) {
+        queueDamageAssignment(state, {
+          investigatorId: inv.id,
+          damage: hits,
+          horror: hits,
+          directDamage: 0,
+          directHorror: 0,
+          sourceName: "Final Rhapsody",
+          isEnemyAttack: false,
+        });
+      }
+      return;
+    }
+    case "02015": { // Wracked by Nightmares ("Ashcan" Pete)
+      for (const a of inv.assets) a.exhausted = true;
+      inv.threatArea.push({
+        uid: cardInst.uid,
+        card: cardInst.card,
+        investigatorId: inv.id,
+        clues: 0,
+        resources: 0,
+        horror: 0,
+        damage: 0,
+        doom: 0,
+        ownerId: inv.id,
+        usedThisRound: 0,
+      });
+      addLog(state, "mythos", `Wracked by Nightmares exhausts all of ${inv.name}'s assets!`, inv.id);
       return;
     }
     default: {
@@ -512,6 +689,9 @@ export function spawnEnemyFromCard(
       continuation: opts?.continuation,
     });
   }
+  if (enemy.engagedWith) {
+    onEnemyEngagedInvestigator(state, getInvestigator(state, enemy.engagedWith), enemy);
+  }
 
   return enemy;
 }
@@ -584,6 +764,18 @@ export function defeatEnemy(state: GameState, enemyUid: string, defeatedByInvId?
     }
   }
 
+  // Forced: Hunting Horror (02141) enters the Void when leaving play
+  if (code === "02141") {
+    if (!state.scenario.voidEnemies) state.scenario.voidEnemies = [];
+    enemy.damage = 0;
+    enemy.doom = 0;
+    enemy.exhausted = false;
+    enemy.engagedWith = null;
+    state.scenario.voidEnemies.push(enemy);
+    addLog(state, "mythos", "Hunting Horror slips back into the Void!");
+    return;
+  }
+
   // Victory display vs discard
   if ((enemy.card.victory ?? 0) > 0) {
     state.scenario.victoryDisplay.push({
@@ -641,6 +833,22 @@ export function defeatEnemy(state: GameState, enemyUid: string, defeatedByInvId?
   if (state.scenario.id === "arkham") {
     checkMidnightMasksActObjective(state);
   }
+  if (state.scenario.id === "extracurricular_activity" && code === "02058") {
+    state.pendingPrompt = buildResolutionPrompt(state, "R3");
+    return;
+  }
+  if (state.scenario.id === "blood_on_the_altar" && code === "02216") {
+    state.pendingPrompt = buildResolutionPrompt(state, "R1");
+    return;
+  }
+  if (state.scenario.id === "lost_in_time_and_space" && code === "02323") {
+    state.pendingPrompt = buildResolutionPrompt(state, "R3");
+    return;
+  }
+  if (state.scenario.id === "undimensioned_and_unseen" && code === "02255") {
+    const rem = state.enemies.filter((e) => e.card.canonicalCode === "02255").length + (state.scenario.broodSetAside?.length ?? 0);
+    if (rem === 0) state.pendingPrompt = buildResolutionPrompt(state, "R2");
+  }
 }
 
 export function dealDamageToEnemy(
@@ -654,6 +862,37 @@ export function dealDamageToEnemy(
   enemy.damage += amount;
   const maxHp = getEnemyMaxHealth(state, enemy);
   addLog(state, "combat", `${enemy.card.name} takes ${amount} damage (${enemy.damage}/${maxHp}).`, sourceInvId);
+  if (sourceInvId) {
+    const srcInv = state.investigators.find((i) => i.id === sourceInvId);
+    if (srcInv) {
+      const ihwIdx = srcInv.threatArea.findIndex((t) => t.card.canonicalCode === "12003");
+      if (ihwIdx !== -1) {
+        const ihw = srcInv.threatArea[ihwIdx];
+        ihw.damage += 1;
+        srcInv.damage += 1;
+        addLog(state, "mythos", `In Harm's Way triggers: ${srcInv.name} takes 1 damage (${ihw.damage}/3 on card).`, srcInv.id);
+        if (ihw.damage >= 3) {
+          srcInv.threatArea.splice(ihwIdx, 1);
+          srcInv.discard.push({
+            uid: ihw.uid,
+            card: ihw.card,
+            ownerId: srcInv.id,
+            controllerId: srcInv.id,
+            exhausted: false,
+            damage: 0,
+            horror: 0,
+            doom: 0,
+            clues: 0,
+            resources: 0,
+            uses: 0,
+            attachedByUids: [],
+          });
+          addLog(state, "action", "In Harm's Way is discarded!", srcInv.id);
+        }
+        checkInvestigatorDefeat(state, srcInv);
+      }
+    }
+  }
   if (enemy.damage >= maxHp) {
     defeatEnemy(state, enemy.uid, sourceInvId);
     return true;
@@ -693,6 +932,28 @@ export function queueDamageAssignment(
   const inv = getInvestigator(state, assignment.investigatorId);
   if (inv.eliminated) {
     return;
+  }
+  const aforgomon = Boolean(state.scenario.agendaAttachments?.some((c) => c.card.canonicalCode === "02085"));
+  if (aforgomon) {
+    assignment = {
+      ...assignment,
+      directDamage: assignment.directDamage + assignment.damage,
+      directHorror: assignment.directHorror + assignment.horror,
+      damage: 0,
+      horror: 0,
+    };
+  }
+  if (assignment.damage + assignment.directDamage > 0) {
+    const psIdx = inv.threatArea.findIndex((t) => t.card.canonicalCode === "02221");
+    if (psIdx !== -1) {
+      const [ps] = inv.threatArea.splice(psIdx, 1);
+      discardEncounterCard(state, {
+        uid: ps.uid, card: ps.card, ownerId: "encounter", controllerId: "encounter",
+        exhausted: false, damage: 0, horror: 0, doom: 0, clues: 0, resources: 0, uses: 0, attachedByUids: [],
+      });
+      assignment = { ...assignment, damage: assignment.damage + 2 };
+      addLog(state, "mythos", `Psychopomp's Song adds +2 damage to ${inv.name} and discards!`, inv.id);
+    }
   }
   // If only direct damage/horror and no eligible soakable damage/horror, apply immediately
   const hasSoakableAsset = inv.assets.some(
@@ -752,6 +1013,20 @@ export function handlePostDamageTriggers(
     addLog(state, "mythos", `Hypochondria triggers: ${inv.name} takes 1 direct horror!`, inv.id);
     inv.horror += 1;
     checkInvestigatorDefeat(state, inv);
+  }
+  // Mark Harrigan (03001): After damage placed on a card you control -> draw 1 card (once/phase)
+  if (
+    (damageApplied > 0 || _assetDamagedUids.length > 0) &&
+    !inv.eliminated &&
+    inv.card.canonicalCode === "03001" &&
+    !inv.markUsedThisPhase
+  ) {
+    inv.markUsedThisPhase = true;
+    drawPlayerCard(state, inv, { source: "Mark Harrigan" });
+    if (inv.damage >= 5 && !inv.sophieFlipped) {
+      inv.sophieFlipped = true;
+      addLog(state, "mythos", "Mark has 5+ damage — Sophie flips to 'It Was All My Fault' (-1 to all skills)!", inv.id);
+    }
   }
   // Agnes Baker (01004): After 1 or more horror is placed on Agnes -> deal 1 dmg to enemy at location (once/phase)
   if (
@@ -885,6 +1160,9 @@ export function canAdvanceAct(state: GameState): { can: boolean; reason?: string
   if (!act) return { can: false };
   const code = act.canonicalCode || act.code;
 
+  if (isDwlScenario(state.scenario.id)) {
+    return canAdvanceDwlAct(state, code);
+  }
   if (code === "01108") {
     // Gathering Act 1: Trapped — 2*i clues
     const needed = getActClueThreshold(state) ?? 99;
@@ -949,6 +1227,30 @@ export function advanceAct(state: GameState, continuation?: Continuation): void 
   const code = act.canonicalCode || act.code;
   addLog(state, "story", `Act ${act.stage} advances: ${act.back_name || act.name}!`);
 
+  if (isDwlScenario(state.scenario.id)) {
+    if (advanceDwlAct(state, code, {
+      discardEncounterCard,
+      drawEncounterCard,
+      spawnEnemyFromCard,
+      queueDamageAssignment,
+      startSkillTest: startSkillTest as never,
+      moveInvestigatorToLocation,
+      placeDoomOnAgenda,
+      putLocationIntoPlay,
+      discardRandomFromHand,
+      millPlayerDeck,
+      presentEncounterDraw: () => {},
+      moveEnemyOneStep,
+      executeEnemyAttack: () => {},
+      defeatEnemy,
+      discoverClues,
+      drawPlayerCard,
+      buildResolutionPrompt,
+    }, continuation)) {
+      return;
+    }
+  }
+
   if (code === "01108") {
     // Gathering Act 1 -> Put Hallway, Attic, Cellar, Parlor into play. Discard enemies in Study. Move invs to Hallway. Remove Study.
     putLocationIntoPlay(state, "01112", true); // Hallway revealed
@@ -996,7 +1298,7 @@ export function advanceAct(state: GameState, continuation?: Continuation): void 
             ? state.scenario.setAsideCards.splice(litaIdx, 1)[0]
             : {
                 uid: allocUid(state, "sc"),
-                card: getCoreCard("01117"),
+                card: getBundledCard("01117"),
                 ownerId: "scenario",
                 controllerId: "scenario",
                 exhausted: false,
@@ -1014,7 +1316,7 @@ export function advanceAct(state: GameState, continuation?: Continuation): void 
     }
     // Remove Ghoul Priest from set-aside and spawn in Hallway
     const gpIdx = state.scenario.setAsideEnemies.findIndex((e) => e.card.canonicalCode === "01116");
-    const gpCard = gpIdx !== -1 ? state.scenario.setAsideEnemies.splice(gpIdx, 1)[0].card : getCoreCard("01116");
+    const gpCard = gpIdx !== -1 ? state.scenario.setAsideEnemies.splice(gpIdx, 1)[0].card : getBundledCard("01116");
     spawnEnemyFromCard(state, gpCard, getInvestigator(state, state.leadInvestigatorId), {
       overrideLocationId: "01112",
     });
@@ -1067,7 +1369,7 @@ export function advanceAct(state: GameState, continuation?: Continuation): void 
     const cultistCodes = ["01137", "01138", "01139", "01140", "01141", "01121b"];
     let spawned = 0;
     for (const c of cultistCodes) {
-      const card = getCoreCard(c);
+      const card = getBundledCard(c);
       if (escapedNames.includes(card.name)) {
         spawnEnemyFromCard(state, card, getInvestigator(state, state.leadInvestigatorId), {
           overrideLocationId: "01149",
@@ -1166,7 +1468,7 @@ export function startSkillTest(
 
   const resolvedSourceCard =
     params.context.sourceCard ??
-    (params.context.sourceCardCode ? CORE_CARDS_BY_CODE[params.context.sourceCardCode] : undefined) ??
+    (params.context.sourceCardCode ? ALL_BUNDLED_CARDS_BY_CODE[params.context.sourceCardCode] : undefined) ??
     (params.context.treacheryUid
       ? inv.threatArea.find((t) => t.uid === params.context.treacheryUid)?.card ??
         (params.context.locationId
@@ -1222,7 +1524,12 @@ export function recalcSkillTest(state: GameState, test: SkillTestState): void {
   const inv = getInvestigator(state, test.investigatorId);
   let committedIcons = 0;
   for (const c of test.committedCards) {
-    committedIcons += getIcons(c.card, test.skill);
+    if (c.card.canonicalCode === "04150") {
+      // Take the Initiative: loses [wild] for each action completed this phase
+      committedIcons += Math.max(0, 3 - (state.actionsCompletedThisPhase ?? 0));
+    } else {
+      committedIcons += getIcons(c.card, test.skill);
+    }
   }
   const totalBase = test.baseSkillValue + committedIcons + test.fastPumpBonus;
   const isEvadingNightgaunt =
@@ -1442,7 +1749,7 @@ export function placeAssetIntoPlay(
 
 export function resolveRandomBasicWeaknessForDeck(state: GameState, trait?: string) {
   const pool = ["01096", "01097", "01098", "01099", "01100", "01101", "01102", "01103"]
-    .map(getCoreCard)
+    .map(getBundledCard)
     .filter((c) => !trait || hasTrait(c.traits, trait));
   return pickRandom(state, pool);
 }
@@ -1496,6 +1803,7 @@ export function moveInvestigatorToLocation(
     if (e.locationId === targetLocationId && !e.engagedWith && !e.exhausted && !isMassive(e) && !isAloof(e)) {
       e.engagedWith = inv.id;
       addLog(state, "mythos", `${e.card.name} engages ${inv.name}!`);
+      onEnemyEngagedInvestigator(state, inv, e);
       if (e.card.canonicalCode === "01181") {
         queueDamageAssignment(state, {
           investigatorId: inv.id,
@@ -1560,6 +1868,41 @@ export function moveInvestigatorToLocation(
   } else if (code === "01156" && getCurrentAct(state)?.canonicalCode === "01147") {
     // Ritual Site while on Act 2 "Into the Darkness": advance Act!
     advanceAct(state);
+  } else if (isDwlScenario(state.scenario.id)) {
+    handleDwlLocationEnter(state, inv, targetLoc, {
+      discardEncounterCard,
+      drawEncounterCard,
+      spawnEnemyFromCard,
+      queueDamageAssignment,
+      startSkillTest: startSkillTest as never,
+      moveInvestigatorToLocation,
+      placeDoomOnAgenda,
+      putLocationIntoPlay,
+      discardRandomFromHand,
+      millPlayerDeck,
+      presentEncounterDraw: () => {},
+      moveEnemyOneStep,
+      executeEnemyAttack: () => {},
+      defeatEnemy,
+      discoverClues,
+      drawPlayerCard,
+      buildResolutionPrompt,
+    });
+  }
+}
+
+export function onEnemyEngagedInvestigator(state: GameState, inv: InvestigatorState, enemy: EnemyInstance): void {
+  if (inv.eliminated) return;
+  if (inv.card.canonicalCode === "02001" && !isInvestigatorTextBlank(state, inv)) {
+    inv.resources += 1;
+    addLog(state, "action", `Zoey Samaras reaction: gains 1 resource (${inv.resources}) on engaging ${enemy.card.name}!`, inv.id);
+    const cross = inv.assets.find((a) => a.card.canonicalCode === "02006" && !a.exhausted);
+    if (cross && inv.resources >= 1) {
+      cross.exhausted = true;
+      inv.resources -= 1;
+      addLog(state, "combat", `Zoey's Cross strikes ${enemy.card.name} for 1 damage!`, inv.id);
+      dealDamageToEnemy(state, enemy.uid, 1, inv.id);
+    }
   }
 }
 
@@ -1568,6 +1911,9 @@ export function clearExpiredEffects(
   scope: "turn" | "phase" | "round",
   invId?: string
 ): void {
+  if (scope === "phase") {
+    state.actionsCompletedThisPhase = 0;
+  }
   for (const inv of state.investigators) {
     if (scope === "turn" && invId && inv.id !== invId) continue;
     inv.lastingEffects = inv.lastingEffects.filter((e) => {
@@ -1576,7 +1922,10 @@ export function clearExpiredEffects(
       if (scope === "round") return false;
       return true;
     });
-    if (scope === "phase") inv.agnesUsedThisPhase = false;
+    if (scope === "phase") {
+      inv.agnesUsedThisPhase = false;
+      inv.markUsedThisPhase = false;
+    }
     if (scope === "turn") {
       inv.skidsUsedThisTurn = false;
       inv.yourHouseUsedThisTurn = false;
@@ -1584,8 +1933,11 @@ export function clearExpiredEffects(
     }
     if (scope === "round") {
       inv.rolandUsedThisRound = false;
+      inv.danielaUsedThisRound = false;
+      inv.peteUsedThisRound = false;
       inv.frozenInFearUsedThisRound = false;
       inv.hospitalDebtsUsedThisRound = 0;
+      inv.cannotMoveThisRound = false;
     }
   }
   if (scope === "phase") {

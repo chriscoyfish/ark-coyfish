@@ -8,7 +8,7 @@ import {
   SkillTestState,
   SkillType,
 } from "./types";
-import { SCENARIO_LOCATIONS } from "@/data/notzData";
+import { ALL_SCENARIO_LOCATIONS } from "@/data/cardRegistry";
 import { parseCardFeatures, parseUses } from "./genericCardParser";
 
 export function getInvestigator(state: GameState, id: string): InvestigatorState {
@@ -38,42 +38,91 @@ export function getPlayerOrder(state: GameState): string[] {
 }
 
 export function getLocationSymbol(state: GameState, loc: LocationInstance): LocationSymbol {
-  const topo = SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
+  const topo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
   if (!topo) return "circle";
   if (!loc.revealed && topo.unrevealedSymbol) return topo.unrevealedSymbol;
   return topo.symbol;
 }
 
 export function getLocationConnections(state: GameState, loc: LocationInstance): string[] {
-  const topo = SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
-  if (!topo) return [];
-  const symbols = !loc.revealed && topo.unrevealedConnections ? topo.unrevealedConnections : topo.connections;
-  const result: string[] = [];
+  // Essex County Express: linear left/right train car adjacency by gridCol
+  if (state.scenario.id === "essex_county_express") {
+    const sorted = [...state.locations].sort((a, b) => a.gridCol - b.gridCol);
+    const idx = sorted.findIndex((l) => l.id === loc.id);
+    const adj: string[] = [];
+    if (idx > 0) adj.push(sorted[idx - 1].id);
+    if (idx >= 0 && idx + 1 < sorted.length) adj.push(sorted[idx + 1].id);
+    return adj;
+  }
+
+  const topo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
+  const result: string[] = [...(loc.dynamicConnections ?? [])];
+  const symbols = topo ? (!loc.revealed && topo.unrevealedConnections ? topo.unrevealedConnections : topo.connections) : [];
+
   for (const other of state.locations) {
     if (other.id === loc.id) continue;
     const otherSym = getLocationSymbol(state, other);
-    const otherTopo = SCENARIO_LOCATIONS[state.scenario.id]?.[other.id];
+    const otherTopo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[other.id];
     const bySymbol = symbols.includes(otherSym);
-    const byTrait =
-      topo.connectedToTrait &&
-      (other.card.traits || "").toLowerCase().includes(topo.connectedToTrait.toLowerCase());
-    if (bySymbol || byTrait) {
+    const byId = Boolean(topo?.connectedIds?.includes(other.id) || otherTopo?.connectedIds?.includes(loc.id));
+    const byDynamic = Boolean(other.dynamicConnections?.includes(loc.id));
+    const byTrait = Boolean(
+      topo?.connectedToTrait &&
+      (other.card.traits || "").toLowerCase().includes(topo.connectedToTrait.toLowerCase())
+    );
+    const byOtherTrait = Boolean(
+      otherTopo?.connectedToTrait &&
+      (loc.card.traits || "").toLowerCase().includes(otherTopo.connectedToTrait.toLowerCase())
+    );
+    if (bySymbol || byId || byDynamic || byTrait || byOtherTrait) {
       result.push(other.id);
-    }
-    // Also respect symmetric unrevealed links if Main Path <-> Woods
-    if (!bySymbol && !byTrait && otherTopo?.connectedToTrait) {
-      if ((loc.card.traits || "").toLowerCase().includes(otherTopo.connectedToTrait.toLowerCase())) {
-        result.push(other.id);
-      }
     }
   }
   return Array.from(new Set(result));
 }
 
-export function canMoveInto(state: GameState, targetLoc: LocationInstance, isEnemy = false, enemy?: EnemyInstance): boolean {
-  const topo = SCENARIO_LOCATIONS[state.scenario.id]?.[targetLoc.id];
+export function canMoveInto(state: GameState, targetLoc: LocationInstance, isEnemy = false, enemy?: EnemyInstance, inv?: InvestigatorState): boolean {
+  const topo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[targetLoc.id];
+  if (!isEnemy && targetLoc.locked) {
+    return false;
+  }
   if (!targetLoc.revealed && topo?.cannotEnterUnrevealed) {
     return false;
+  }
+  if (!isEnemy && inv) {
+    if (inv.cannotMoveThisRound) return false;
+    // Grappling Horror (02182): engaged investigator cannot move
+    if (state.enemies.some((e) => e.card.canonicalCode === "02182" && !e.mindWipedThisPhase && e.engagedWith === inv.id)) {
+      return false;
+    }
+    // Essex County Express: cannot enter a car unless all clues on location to its left are discovered
+    if (state.scenario.id === "essex_county_express") {
+      const fromLoc = getLocation(state, inv.locationId);
+      if (fromLoc && targetLoc.gridCol > fromLoc.gridCol && fromLoc.clues > 0) {
+        return false;
+      }
+    }
+    // Blood on the Altar: Hidden Chamber requires Key to the Chamber attached
+    if (targetLoc.id === "02214" && !targetLoc.attachments.some((a) => a.card.canonicalCode === "02215")) {
+      return false;
+    }
+    // Bishop's Brook (02203): cannot enter if another investigator is already there
+    if (
+      targetLoc.id === "02203" &&
+      targetLoc.revealed &&
+      state.investigators.some((o) => !o.eliminated && o.id !== inv.id && o.locationId === targetLoc.id)
+    ) {
+      return false;
+    }
+    // Lost in Time and Space: Edge of the Universe requires 2 clues
+    if (targetLoc.id === "02321" && inv.clues < 2) {
+      return false;
+    }
+    // Where Doom Awaits: Sentinel Peak unrevealed requires group 2*inv clues
+    if (targetLoc.id === "02284" && !targetLoc.revealed) {
+      const groupClues = getActiveInvestigators(state).reduce((s, i) => s + i.clues, 0);
+      if (groupClues < 2 * state.investigators.length) return false;
+    }
   }
   if (isEnemy && enemy) {
     const isElite = hasTrait(enemy.card.traits, "Elite");
@@ -85,13 +134,13 @@ export function canMoveInto(state: GameState, targetLoc: LocationInstance, isEne
   return true;
 }
 
-export function getMoveTargets(state: GameState, fromLocId: string): LocationInstance[] {
+export function getMoveTargets(state: GameState, fromLocId: string, inv?: InvestigatorState): LocationInstance[] {
   const from = getLocation(state, fromLocId);
   if (!from) return [];
   const ids = getLocationConnections(state, from);
   return ids
     .map((id) => getLocation(state, id))
-    .filter((l): l is LocationInstance => Boolean(l) && canMoveInto(state, l!));
+    .filter((l): l is LocationInstance => Boolean(l) && canMoveInto(state, l!, false, undefined, inv));
 }
 
 export function shortestPathDistance(
@@ -148,7 +197,13 @@ export function hasKeyword(enemy: EnemyInstance, keyword: string): boolean {
 }
 
 export function isMassive(enemy: EnemyInstance): boolean {
-  return hasKeyword(enemy, "Massive");
+  if (hasKeyword(enemy, "Massive")) return true;
+  // Shadow-spawned (02142) with 3+ resources grants Massive to Hunting Horror
+  if (enemy.card.canonicalCode === "02141") {
+    const ss = enemy.attachments?.find((a) => a.card.canonicalCode === "02142");
+    if (ss && ss.resources >= 3) return true;
+  }
+  return false;
 }
 
 export function isHunter(enemy: EnemyInstance): boolean {
@@ -159,8 +214,19 @@ export function isRetaliate(enemy: EnemyInstance): boolean {
   return hasKeyword(enemy, "Retaliate");
 }
 
-export function isAloof(enemy: EnemyInstance): boolean {
-  return hasKeyword(enemy, "Aloof");
+export function isAloof(enemy: EnemyInstance, state?: GameState): boolean {
+  if (hasKeyword(enemy, "Aloof")) return true;
+  // House Always Wins Agenda 1: Criminal enemies gain Aloof unless cheated
+  if (
+    state &&
+    state.scenario.id === "the_house_always_wins" &&
+    state.scenario.agendaIndex === 0 &&
+    !state.scenario.cheated &&
+    hasTrait(enemy.card.traits, "Criminal")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function isElite(enemy: EnemyInstance): boolean {
@@ -174,13 +240,18 @@ export function getEnemyMaxHealth(state: GameState, enemy: EnemyInstance): numbe
     hp *= numInv;
   }
   const code = enemy.card.canonicalCode || enemy.card.code;
-  if (code === "01121b") {
-    // The Masked Hunter: gets +2 health per investigator
-    hp += 2 * numInv;
+  if (code === "01121b") hp += 2 * numInv; // The Masked Hunter
+  if (code === "01157") hp += 4 * numInv; // Umôrdhoth
+  if (code === "02255") hp = 1 + numInv; // Brood of Yog-Sothoth
+  if (code === "02323") hp = 4 + 6 * numInv; // Yog-Sothoth
+  // Shadow-spawned (02142) resources grant +1 health
+  if (code === "02141") {
+    const ss = enemy.attachments?.find((a) => a.card.canonicalCode === "02142");
+    if (ss) hp += ss.resources;
   }
-  if (code === "01157") {
-    // Umôrdhoth: gets +4 health per investigator
-    hp += 4 * numInv;
+  // Towering Beasts (02256): +1 health per attachment
+  if (enemy.attachments) {
+    hp += enemy.attachments.filter((a) => a.card.canonicalCode === "02256").length;
   }
   return hp;
 }
@@ -191,12 +262,28 @@ export function getEnemyFight(state: GameState, enemy: EnemyInstance): number {
   if (state.scenario.id === "tentacles" && state.scenario.agendaDeck[state.scenario.agendaIndex]?.canonicalCode === "01144") {
     val += 1;
   }
+  // Undimensioned Agenda 3 (02239): Abominations +1 fight & +1 evade
+  if (
+    state.scenario.id === "undimensioned_and_unseen" &&
+    state.scenario.agendaDeck[state.scenario.agendaIndex]?.canonicalCode === "02239" &&
+    hasTrait(enemy.card.traits, "Abomination")
+  ) {
+    val += 1;
+  }
   // Screeching Byakhee (01175): +1 fight & +1 evade while engaged with investigator w/ remaining sanity <= 4
   if (enemy.card.canonicalCode === "01175" && !enemy.mindWipedThisPhase && enemy.engagedWith) {
     const inv = state.investigators.find((i) => i.id === enemy.engagedWith);
     if (inv && getRemainingSanity(inv) <= 4) val += 1;
   }
-  return val;
+  // Shadow-spawned / Towering Beasts bonuses
+  if (enemy.card.canonicalCode === "02141") {
+    const ss = enemy.attachments?.find((a) => a.card.canonicalCode === "02142");
+    if (ss) val += ss.resources;
+  }
+  if (enemy.attachments) {
+    val += enemy.attachments.filter((a) => a.card.canonicalCode === "02256").length;
+  }
+  return Math.max(0, val);
 }
 
 export function getEnemyEvade(state: GameState, enemy: EnemyInstance): number {
@@ -204,11 +291,24 @@ export function getEnemyEvade(state: GameState, enemy: EnemyInstance): number {
   if (state.scenario.id === "tentacles" && state.scenario.agendaDeck[state.scenario.agendaIndex]?.canonicalCode === "01144") {
     val += 1;
   }
+  if (
+    state.scenario.id === "undimensioned_and_unseen" &&
+    state.scenario.agendaDeck[state.scenario.agendaIndex]?.canonicalCode === "02239" &&
+    hasTrait(enemy.card.traits, "Abomination")
+  ) {
+    val += 1;
+  }
+  if (enemy.locationId === "02204") val += 1; // Burned Ruins
+  if (enemy.locationId === "02244" || enemy.locationId === "02245") val -= 1; // Cold Spring Glen
   if (enemy.card.canonicalCode === "01175" && !enemy.mindWipedThisPhase && enemy.engagedWith) {
     const inv = state.investigators.find((i) => i.id === enemy.engagedWith);
     if (inv && getRemainingSanity(inv) <= 4) val += 1;
   }
-  return val;
+  if (enemy.card.canonicalCode === "02141") {
+    const ss = enemy.attachments?.find((a) => a.card.canonicalCode === "02142");
+    if (ss) val += ss.resources;
+  }
+  return Math.max(0, val);
 }
 
 export function getLocationShroud(loc: LocationInstance): number {
@@ -267,8 +367,11 @@ export function getEffectiveSkill(
           : inv.card.skill_agility;
 
   // Investigator passive boosts from assets
+  const alliesBlank = inv.threatArea.some((t) => t.card.canonicalCode === "02088"); // Unhallowed Country
+  const loc = getLocation(state, inv.locationId);
   for (const a of inv.assets) {
     const code = a.card.canonicalCode || a.card.code;
+    if (alliesBlank && hasTrait(a.card.traits, "Ally")) continue;
     switch (code) {
       case "01018": // Beat Cop Lv0
       case "01028": // Beat Cop Lv2
@@ -290,11 +393,48 @@ export function getEffectiveSkill(
       case "01059": // Holy Rosary
         if (skill === "willpower") base += 1;
         break;
+      case "02027": // Hired Muscle
+        if (skill === "combat") base += 1;
+        break;
       case "02033": // Peter Sylvestre Lv0
         if (skill === "agility") base += 1;
         break;
-      case "02153": // Peter Sylvestre Lv2
+      case "02035": // Peter Sylvestre Lv2
         if (skill === "agility" || skill === "willpower") base += 1;
+        break;
+      case "02080": // Dr. Francis Morgan
+        if (skill === "combat") base += 1;
+        break;
+      case "02106": // Brother Xavier
+        if (skill === "willpower") base += 1;
+        break;
+      case "02138": // Harold Walsted (+2 Intellect investigating Miskatonic location)
+        if (skill === "intellect" && opts?.investigating && loc && hasTrait(loc.card.traits, "Miskatonic")) {
+          base += 2;
+        }
+        break;
+      case "02140": // The Necronomicon (Olaus Wormius)
+        if (skill === "intellect") base += 1;
+        break;
+      case "02155": // Newspaper (+2 Intellect investigating if 0 clues)
+        if (skill === "intellect" && opts?.investigating && inv.clues === 0) base += 2;
+        break;
+      case "02217": // Zebulon Whateley
+        if (skill === "willpower") base += 1;
+        break;
+      case "02218": // Earl Sawyer
+        if (skill === "agility") base += 1;
+        break;
+      case "02232": // Alyssa Graham
+        if (skill === "intellect") base += 1;
+        break;
+      case "02234": // Dark Horse (+1 all skills when 0 resources)
+        if (inv.resources === 0) base += 1;
+        break;
+      case "02310": // The Red-Gloved Man (base 6 for 2 chosen skills)
+        if (inv.redGlovedSkills?.includes(skill) && base < 6) {
+          base = 6;
+        }
         break;
       default: {
         // Generic parser for unscripted expansion assets
@@ -305,6 +445,19 @@ export function getEffectiveSkill(
       }
     }
   }
+
+  // Sophie flipped (Mark Harrigan): -1 to all skills
+  if (inv.sophieFlipped) base -= 1;
+
+  // Location modifiers (Dunwich)
+  if ((inv.locationId === "02250" || inv.locationId === "02251") && skill === "willpower") base -= 1; // Whateley Ruins
+  if (inv.locationId === "02132" && skill === "agility") base += 2; // Athabaskan Exhibit
+
+  // Whippoorwill (02090): -1 to all skills while at same location
+  const whipCount = state.enemies.filter(
+    (e) => e.card.canonicalCode === "02090" && !e.mindWipedThisPhase && e.locationId === inv.locationId
+  ).length;
+  if (whipCount > 0) base -= whipCount;
 
   // Lita Chantler (01117): Each investigator at your location gets +1 combat
   if (skill === "combat") {
@@ -327,6 +480,10 @@ export function getEffectiveSkill(
     }
     if (t.card.canonicalCode === "01182" && skill === "willpower") {
       // Dreams of R'lyeh: -1 willpower
+      base -= 1;
+    }
+    if (t.card.canonicalCode === "02092") {
+      // Cursed Luck: -1 to skill value during skill tests
       base -= 1;
     }
   }
@@ -395,8 +552,10 @@ export function getSlotLimits(inv: InvestigatorState) {
   const hasBookOfShadows = inv.assets.some((a) => a.card.canonicalCode === "01070");
   const hasCharisma = inv.assets.some((a) => a.card.canonicalCode === "02158");
   const hasRelicHunter = inv.assets.some((a) => a.card.canonicalCode === "02157");
+  const hasBandolier = inv.assets.some((a) => a.card.canonicalCode === "02147");
   return {
     Hand: 2,
+    WeaponHand: hasBandolier ? 1 : 0,
     TomeHand: hasToteBag ? 2 : 0,
     Arcane: 2 + (hasBookOfShadows ? 1 : 0),
     Ally: 1 + (hasCharisma ? 1 : 0),
@@ -406,8 +565,17 @@ export function getSlotLimits(inv: InvestigatorState) {
   };
 }
 
+function slotParts(slotStr: string | null | undefined): string[] {
+  if (!slotStr) return [];
+  return slotStr
+    .split(".")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function getSlotUsage(inv: InvestigatorState) {
   let hand = 0;
+  let weaponHand = 0;
   let tomeHand = 0;
   let arcane = 0;
   let ally = 0;
@@ -417,75 +585,93 @@ export function getSlotUsage(inv: InvestigatorState) {
   const limits = getSlotLimits(inv);
 
   for (const a of inv.assets) {
-    const slot = a.card.slot || "";
+    const parts = slotParts(a.card.slot);
     const isTome = hasTrait(a.card.traits, "Tome");
-    if (slot === "Hand x2") {
-      hand += 2;
-    } else if (slot === "Hand") {
-      if (isTome && tomeHand < limits.TomeHand) {
-        tomeHand += 1;
-      } else {
-        hand += 1;
+    const isWeapon = hasTrait(a.card.traits, "Weapon");
+    for (const part of parts) {
+      if (part === "Hand x2") {
+        hand += 2;
+      } else if (part === "Hand") {
+        if (isTome && tomeHand < limits.TomeHand) {
+          tomeHand += 1;
+        } else if (isWeapon && weaponHand < limits.WeaponHand) {
+          weaponHand += 1;
+        } else {
+          hand += 1;
+        }
+      } else if (part === "Arcane x2") {
+        arcane += 2;
+      } else if (part === "Arcane") {
+        arcane += 1;
+      } else if (part === "Ally") {
+        ally += 1;
+      } else if (part === "Body") {
+        body += 1;
+      } else if (part === "Accessory") {
+        accessory += 1;
+      } else if (part === "Tarot") {
+        tarot += 1;
       }
-    } else if (slot === "Arcane x2") {
-      arcane += 2;
-    } else if (slot === "Arcane") {
-      arcane += 1;
-    } else if (slot === "Ally") {
-      ally += 1;
-    } else if (slot === "Body") {
-      body += 1;
-    } else if (slot === "Accessory") {
-      accessory += 1;
-    } else if (slot === "Tarot") {
-      tarot += 1;
     }
   }
-  return { Hand: hand, TomeHand: tomeHand, Arcane: arcane, Ally: ally, Body: body, Accessory: accessory, Tarot: tarot };
+  return { Hand: hand, WeaponHand: weaponHand, TomeHand: tomeHand, Arcane: arcane, Ally: ally, Body: body, Accessory: accessory, Tarot: tarot };
 }
 
 export function getSlotConflicts(inv: InvestigatorState, card: CardInstance["card"]): { slotKey: string; candidates: CardInstance[]; excess: number } | null {
-  const slot = card.slot || "";
-  if (!slot) return null;
+  const parts = slotParts(card.slot);
+  if (parts.length === 0) return null;
   const limits = getSlotLimits(inv);
   const usage = getSlotUsage(inv);
   const isTome = hasTrait(card.traits, "Tome");
+  const isWeapon = hasTrait(card.traits, "Weapon");
 
-  if (slot === "Hand") {
-    if (isTome && usage.TomeHand < limits.TomeHand) return null;
-    if (usage.Hand + 1 <= limits.Hand) return null;
-    const cands = inv.assets.filter((a) => a.card.slot === "Hand" || a.card.slot === "Hand x2");
-    return { slotKey: "Hand", candidates: cands, excess: 1 };
-  }
-  if (slot === "Hand x2") {
-    const needed = usage.Hand + 2 - limits.Hand;
-    if (needed <= 0) return null;
-    const cands = inv.assets.filter((a) => a.card.slot === "Hand" || a.card.slot === "Hand x2");
-    return { slotKey: "Hand", candidates: cands, excess: needed };
-  }
-  if (slot === "Arcane") {
-    if (usage.Arcane + 1 <= limits.Arcane) return null;
-    return {
-      slotKey: "Arcane",
-      candidates: inv.assets.filter((a) => a.card.slot === "Arcane" || a.card.slot === "Arcane x2"),
-      excess: 1,
-    };
-  }
-  if (slot === "Ally") {
-    if (usage.Ally + 1 <= limits.Ally) return null;
-    return { slotKey: "Ally", candidates: inv.assets.filter((a) => a.card.slot === "Ally"), excess: 1 };
-  }
-  if (slot === "Body") {
-    if (usage.Body + 1 <= limits.Body) return null;
-    return { slotKey: "Body", candidates: inv.assets.filter((a) => a.card.slot === "Body"), excess: 1 };
-  }
-  if (slot === "Accessory") {
-    if (usage.Accessory + 1 <= limits.Accessory) return null;
-    return { slotKey: "Accessory", candidates: inv.assets.filter((a) => a.card.slot === "Accessory"), excess: 1 };
-  }
-  if (slot === "Tarot") {
-    if (usage.Tarot + 1 <= limits.Tarot) return null;
-    return { slotKey: "Tarot", candidates: inv.assets.filter((a) => a.card.slot === "Tarot"), excess: 1 };
+  for (const slot of parts) {
+    if (slot === "Hand") {
+      if (isTome && usage.TomeHand < limits.TomeHand) continue;
+      if (isWeapon && usage.WeaponHand < limits.WeaponHand) continue;
+      if (usage.Hand + 1 <= limits.Hand) continue;
+      const cands = inv.assets.filter((a) => {
+        const ps = slotParts(a.card.slot);
+        return ps.includes("Hand") || ps.includes("Hand x2");
+      });
+      return { slotKey: "Hand", candidates: cands, excess: 1 };
+    }
+    if (slot === "Hand x2") {
+      const needed = usage.Hand + 2 - limits.Hand;
+      if (needed <= 0) continue;
+      const cands = inv.assets.filter((a) => {
+        const ps = slotParts(a.card.slot);
+        return ps.includes("Hand") || ps.includes("Hand x2");
+      });
+      return { slotKey: "Hand", candidates: cands, excess: needed };
+    }
+    if (slot === "Arcane") {
+      if (usage.Arcane + 1 <= limits.Arcane) continue;
+      return {
+        slotKey: "Arcane",
+        candidates: inv.assets.filter((a) => {
+          const ps = slotParts(a.card.slot);
+          return ps.includes("Arcane") || ps.includes("Arcane x2");
+        }),
+        excess: 1,
+      };
+    }
+    if (slot === "Ally") {
+      if (usage.Ally + 1 <= limits.Ally) continue;
+      return { slotKey: "Ally", candidates: inv.assets.filter((a) => slotParts(a.card.slot).includes("Ally")), excess: 1 };
+    }
+    if (slot === "Body") {
+      if (usage.Body + 1 <= limits.Body) continue;
+      return { slotKey: "Body", candidates: inv.assets.filter((a) => slotParts(a.card.slot).includes("Body")), excess: 1 };
+    }
+    if (slot === "Accessory") {
+      if (usage.Accessory + 1 <= limits.Accessory) continue;
+      return { slotKey: "Accessory", candidates: inv.assets.filter((a) => slotParts(a.card.slot).includes("Accessory")), excess: 1 };
+    }
+    if (slot === "Tarot") {
+      if (usage.Tarot + 1 <= limits.Tarot) continue;
+      return { slotKey: "Tarot", candidates: inv.assets.filter((a) => slotParts(a.card.slot).includes("Tarot")), excess: 1 };
+    }
   }
   return null;
 }
@@ -522,7 +708,12 @@ export function getEnemiesAtLocation(state: GameState, locId: string): EnemyInst
 
 export function isCardPlayableFast(card: CardInstance["card"]): boolean {
   const code = card.canonicalCode || card.code;
-  if (["01010", "01022", "01023", "01030", "01036", "01037", "01040", "01043", "01044", "01050", "01056", "01065", "01068", "01079", "01080", "01083", "01084", "01085", "02022", "02307", "04197"].includes(code)) {
+  if ([
+    "01010", "01022", "01023", "01030", "01036", "01037", "01040", "01043", "01044",
+    "01050", "01056", "01065", "01068", "01079", "01080", "01083", "01084", "01085",
+    "02017", "02019", "02022", "02025", "02113", "02152", "02153", "02225", "02228",
+    "02261", "02266", "02307", "02310", "03022", "03106", "04197",
+  ].includes(code)) {
     return true;
   }
   return parseCardFeatures(card).isFast;
@@ -539,7 +730,14 @@ export function isCardReactiveOnlyFast(card: CardInstance["card"]): boolean {
     "01080", // Lucky! Lv0
     "01083", // Close Call
     "01084", // Lucky! Lv2
-    "02307", // Ward of Protection Lv2
+    "02025", // Think on Your Feet
+    "02113", // Oops!
+    "02153", // Hypnotic Gaze
+    "02225", // "If it bleeds..."
+    "02261", // "I've had worse..."
+    "02307", // Ward of Protection Lv5
+    "03022", // "Let me handle this!"
+    "03106", // Heroic Rescue
     "04197", // Live and Learn
   ].includes(code);
 }
@@ -599,7 +797,23 @@ export function getInitialUses(card: CardInstance["card"]): { uses: number; uses
     case "01061": return { uses: 3, usesType: "charge" };
     case "01071": return { uses: 4, usesType: "charge" };
     case "01087": return { uses: 3, usesType: "supply" };
-    case "02028": return { uses: 4, usesType: "charge" };
+    case "02024": return { uses: 4, usesType: "supply" }; // Liquid Courage
+    case "02028": return { uses: 3, usesType: "charge" }; // Rite of Seeking (0)
+    case "02030": return { uses: 3, usesType: "charge" }; // Clarity of Mind
+    case "02112": return { uses: 5, usesType: "charge" }; // Song of the Dead
+    case "02116": return { uses: 3, usesType: "supply" }; // Smoking Pipe
+    case "02117": return { uses: 3, usesType: "supply" }; // Painkillers
+    case "02154": return { uses: 4, usesType: "charge" }; // Shrivelling (3)
+    case "02226": return { uses: 3, usesType: "ammo" }; // Springfield M1903
+    case "02233": return { uses: 3, usesType: "charge" }; // Rite of Seeking (4)
+    case "02262": return { uses: 4, usesType: "supply" }; // Strange Solution (Restorative)
+    case "02263": return { uses: 3, usesType: "supply" }; // Strange Solution (Acidic)
+    case "02264": return { uses: 4, usesType: "supply" }; // Strange Solution (Freezing)
+    case "02301": return { uses: 3, usesType: "ammo" }; // Lightning Gun
+    case "02304": return { uses: 4, usesType: "ammo" }; // Chicago Typewriter
+    case "02306": return { uses: 4, usesType: "charge" }; // Shrivelling (5)
+    case "05118": return { uses: 3, usesType: "charge" }; // Enchanted Blade
+    case "60106": return { uses: 4, usesType: "charge" }; // Flesh Ward
     default: {
       const parsed = parseUses(card.text || "");
       return parsed ? { uses: parsed.count, usesType: parsed.type } : { uses: 0 };
@@ -881,6 +1095,134 @@ export function getUsableAssetsForSkillTest(
           });
           break;
         }
+        case "12002": {
+          const target = ctx.enemyUid ? getEnemy(state, ctx.enemyUid) : undefined;
+          const bonusDmg = target?.attackedInvIdsThisRound?.includes(inv.id);
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: asset.card.name,
+            effectText: bonusDmg ? "+2 Combat, 2 Dmg (retaliation!)" : "+2 Combat, 1 Dmg",
+            costText: "Free",
+          });
+          break;
+        }
+        case "05118": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            abilityIndex: 0,
+            label: asset.card.name,
+            effectText: "+1 Combat, 1 Dmg",
+            costText: "Free",
+          });
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              abilityIndex: 1,
+              label: `${asset.card.name} (Empower)`,
+              effectText: "+2 Combat, 2 Dmg",
+              costText: `1 charge (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "02010": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: "+2 Combat, 2 Dmg",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "02014": {
+          if (!asset.exhausted) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: "Duke (Fight)",
+              effectText: "Base Combat 4, 2 Dmg",
+              costText: "Exhaust",
+            });
+          }
+          break;
+        }
+        case "02032": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: asset.card.name,
+            effectText: inv.resources === 0 ? "2 Dmg (0 res!)" : "1 Dmg (can pump +2 Cbt)",
+            costText: "Free",
+          });
+          break;
+        }
+        case "02152": {
+          options.push({
+            asset,
+            actionKind: "use_asset",
+            label: "Switchblade (2)",
+            effectText: "+2 Combat (+1 Dmg by 2+)",
+            costText: "Free",
+          });
+          break;
+        }
+        case "02154":
+        case "02306": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: asset.card.name,
+              effectText: `Willpower +${code === "02306" ? 3 : 2}, ${code === "02306" ? 3 : 2} Dmg`,
+              costText: `1 charge (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "02254": {
+          const target = ctx.enemyUid ? getEnemy(state, ctx.enemyUid) : undefined;
+          if (target && hasTrait(target.card.traits, "Abomination")) {
+            const c = target.clues ?? 0;
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: "Esoteric Formula",
+              effectText: `Willpower +${2 * c} vs Abomination`,
+              costText: "Free",
+            });
+          }
+          break;
+        }
+        case "02301": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: "Lightning Gun",
+              effectText: "+5 Combat, 3 Dmg",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
+        case "02304": {
+          if (asset.uses > 0) {
+            options.push({
+              asset,
+              actionKind: "use_asset",
+              label: "Chicago Typewriter",
+              effectText: "3 Dmg (+2 Cbt per extra action)",
+              costText: `1 ammo (${asset.uses} left)`,
+            });
+          }
+          break;
+        }
         default: {
           const f = parseCardFeatures(asset.card);
           if (f.hasGenericFight && (!f.uses || asset.uses > 0)) {
@@ -900,22 +1242,62 @@ export function getUsableAssetsForSkillTest(
     }
 
     // Fast skill-pump assets matching the current test skill
-    if (inv.resources >= 1) {
-      if (code === "02109" && (test.skill === "willpower" || test.skill === "intellect") && inv.hand.length >= 5) {
+    if (code === "03009" && !inv.sophieFlipped) {
+      options.push({
+        asset,
+        actionKind: "fast_pump",
+        label: "Sophie",
+        effectText: `+2 ${test.skill}`,
+        costText: "1 direct dmg",
+      });
+    } else if (code === "02191" && (test.skill === "willpower" || test.skill === "combat")) {
+      options.push({
+        asset,
+        actionKind: "fast_pump",
+        label: "Blood Pact",
+        effectText: `+3 ${test.skill}`,
+        costText: "+1 doom",
+      });
+    } else if (inv.resources >= 1) {
+      if (code === "02032" && ctx.kind === "fight" && ctx.sourceCardCode === "02032" && test.skill === "combat" && (ctx.fireAxePumps ?? 0) < 3) {
         options.push({
           asset,
           actionKind: "fast_pump",
-          label: asset.card.name,
+          label: "Fire Axe",
+          effectText: "+2 combat",
+          costText: "1 res",
+        });
+      } else if (code === "02187" && (test.skill === "willpower" || test.skill === "intellect") && inv.hand.length >= 5) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: "Higher Education",
           effectText: `+2 ${test.skill}`,
           costText: "1 res",
         });
-      } else if (code === "02111" && (test.skill === "intellect" || test.skill === "agility") && inv.resources >= 2) {
+      } else if (code === "02189" && (test.skill === "intellect" || test.skill === "agility") && inv.resources >= 2) {
         options.push({
           asset,
           actionKind: "fast_pump",
-          label: asset.card.name,
+          label: "Streetwise",
           effectText: `+3 ${test.skill}`,
           costText: "2 res",
+        });
+      } else if (code === "02185" && (test.skill === "intellect" || test.skill === "combat") && inv.resources >= 2) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: "Keen Eye",
+          effectText: `+1 ${test.skill}`,
+          costText: "2 res",
+        });
+      } else if (code === "02193" && (test.skill === "combat" || test.skill === "agility")) {
+        options.push({
+          asset,
+          actionKind: "fast_pump",
+          label: "Scrapper",
+          effectText: `+1 ${test.skill}`,
+          costText: "1 res",
         });
       } else if (
         (code === "01017" && (test.skill === "willpower" || test.skill === "combat")) ||

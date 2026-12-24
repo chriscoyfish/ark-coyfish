@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { fetchDeckFromArkhamDB } from "@/lib/arkhamdb";
 import { createInitialCampaignState } from "@/engine/campaign";
 import { gameReducer } from "@/engine/reducer";
-import { GameState } from "@/engine/types";
+import { GameState, ScenarioId } from "@/engine/types";
 
 function driveAutomatedPlay(state: GameState, maxSteps = 400): GameState {
   let s = state;
@@ -86,7 +86,7 @@ function driveAutomatedPlay(state: GameState, maxSteps = 400): GameState {
 }
 
 describe("Live ArkhamDB Deck Integration & Multi-Round Simulation", () => {
-  const pairs: Array<{ name: string; url1: string; url2: string; scenario: "torch" | "arkham" | "tentacles" }> = [
+  const pairs: Array<{ name: string; url1: string; url2: string; scenario: ScenarioId }> = [
     {
       name: "Pair 1: Roland Banks (#1) + Wendy Adams (#2) — The Gathering",
       url1: "https://arkhamdb.com/decklist/view/1",
@@ -111,6 +111,12 @@ describe("Live ArkhamDB Deck Integration & Multi-Round Simulation", () => {
       url2: "https://arkhamdb.com/decklist/view/4",
       scenario: "torch",
     },
+    {
+      name: "Pair 5: Daniela Reyes (#6515017) + Rex Murphy (#21596) — Extracurricular Activity",
+      url1: "https://arkhamdb.com/deck/view/6515017",
+      url2: "https://arkhamdb.com/decklist/view/21596",
+      scenario: "extracurricular_activity",
+    },
   ];
 
   for (const pair of pairs) {
@@ -127,7 +133,12 @@ describe("Live ArkhamDB Deck Integration & Multi-Round Simulation", () => {
         deck2: d2,
         difficulty: "standard",
         startScenarioId: pair.scenario,
-        mode: pair.scenario === "torch" ? "campaign" : "standalone",
+        mode:
+          pair.scenario === "torch" ||
+          pair.scenario === "extracurricular_activity" ||
+          pair.scenario === "the_house_always_wins"
+            ? "campaign"
+            : "standalone",
         seed: 2026,
       });
 
