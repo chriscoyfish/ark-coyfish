@@ -1,6 +1,6 @@
 "use client";
 
-import { Undo2, BookOpen, ScrollText, Wrench, RotateCcw, Sparkles } from "lucide-react";
+import { Undo2, BookOpen, ScrollText, Wrench, RotateCcw, Sparkles, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { GameState, PhaseId } from "@/engine/types";
 import { toRoman } from "./ArkhamSymbols";
 
@@ -15,8 +15,10 @@ export function TopBar({
   state,
   canUndo,
   showAssist,
+  showChronicle,
   onUndo,
   onToggleAssist,
+  onToggleChronicle,
   onOpenBag,
   onOpenCampaignLog,
   onOpenRules,
@@ -25,8 +27,10 @@ export function TopBar({
   state: GameState;
   canUndo: boolean;
   showAssist: boolean;
+  showChronicle: boolean;
   onUndo: () => void;
   onToggleAssist: () => void;
+  onToggleChronicle: () => void;
   onOpenBag: () => void;
   onOpenCampaignLog: () => void;
   onOpenRules: () => void;
@@ -109,6 +113,24 @@ export function TopBar({
           title="Rules Reference"
         >
           <BookOpen className="h-3.5 w-3.5 text-sky-300" /> Rules
+        </button>
+        <button
+          type="button"
+          data-testid="toggle-chronicle-btn"
+          onClick={onToggleChronicle}
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+            showChronicle
+              ? "border-[#e4be6a] bg-gradient-to-b from-[#664b19] to-[#3a280b] text-[#fff1cf]"
+              : "border-[#c9a24b]/35 bg-[#181410] text-[#bcae92] hover:border-[#e6c26e]"
+          }`}
+          title={showChronicle ? "Minimize Chronicle Log" : "Show Chronicle Log"}
+        >
+          {showChronicle ? (
+            <PanelRightClose className="h-3.5 w-3.5" />
+          ) : (
+            <PanelRightOpen className="h-3.5 w-3.5 text-[#d9af52]" />
+          )}{" "}
+          Chronicle ({state.log.length})
         </button>
         <button
           onClick={onToggleAssist}

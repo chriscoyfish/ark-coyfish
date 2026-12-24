@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PanelRightClose } from "lucide-react";
 import { GameState } from "@/engine/types";
 import { toRoman } from "./ArkhamSymbols";
 
@@ -26,7 +27,13 @@ function journalAccent(category: string): string {
   }
 }
 
-export function GameLog({ state }: { state: GameState }) {
+export function GameLog({
+  state,
+  onMinimize,
+}: {
+  state: GameState;
+  onMinimize?: () => void;
+}) {
   const [filter, setFilter] = useState<string>("all");
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -37,26 +44,43 @@ export function GameLog({ state }: { state: GameState }) {
   const entries = state.log.filter((l) => filter === "all" || l.category === filter);
 
   return (
-    <div className="arkham-parchment flex h-80 flex-col rounded-xl p-4 xl:h-full xl:max-h-[680px]">
+    <div
+      data-testid="chronicle-log"
+      className="arkham-parchment flex h-80 flex-col rounded-xl p-4 xl:h-full xl:max-h-[680px]"
+    >
       <div className="mb-3 border-b-2 border-double border-[#78572b]/55 pb-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-arkham text-xl leading-none text-[#24180e]">
             Round {toRoman(state.round)} Chronicle
           </h3>
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className="rounded border border-[#78572b]/50 bg-[#efe4ca] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#3a2815] focus:outline-none"
-          >
-            <option value="all">All ({state.log.length})</option>
-            <option value="phase">Phases</option>
-            <option value="action">Actions</option>
-            <option value="test">Tests</option>
-            <option value="chaos">Chaos</option>
-            <option value="combat">Combat</option>
-            <option value="mythos">Mythos</option>
-            <option value="story">Story</option>
-          </select>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="rounded border border-[#78572b]/50 bg-[#efe4ca] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#3a2815] focus:outline-none"
+            >
+              <option value="all">All ({state.log.length})</option>
+              <option value="phase">Phases</option>
+              <option value="action">Actions</option>
+              <option value="test">Tests</option>
+              <option value="chaos">Chaos</option>
+              <option value="combat">Combat</option>
+              <option value="mythos">Mythos</option>
+              <option value="story">Story</option>
+            </select>
+            {onMinimize && (
+              <button
+                type="button"
+                data-testid="minimize-chronicle-btn"
+                onClick={onMinimize}
+                title="Minimize Chronicle Log"
+                aria-label="Minimize Chronicle Log"
+                className="rounded border border-[#78572b]/50 bg-[#efe4ca] p-1 text-[#3a2815] transition hover:bg-[#e5d4af]"
+              >
+                <PanelRightClose className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
         <p className="mt-0.5 text-xs italic text-[#5c4527]">
           {state.scenario.name} · {state.log.length} entries

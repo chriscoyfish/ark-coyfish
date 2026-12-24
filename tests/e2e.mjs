@@ -141,8 +141,17 @@ async function main() {
       throw new Error(`Expected 2 empty Hand slot placeholders for Roland, got: ${emptyHandSlots}`);
     }
 
+    // Verify Chronicle Log is minimized by default, then expand & minimize it
+    if (await page.locator('[data-testid="chronicle-log"]').isVisible().catch(() => false)) {
+      throw new Error("Expected Chronicle Log to be minimized by default.");
+    }
+    await page.click('[data-testid="expand-chronicle-btn"]');
+    await page.waitForSelector('[data-testid="chronicle-log"]');
+    await page.click('[data-testid="minimize-chronicle-btn"]');
+    await page.waitForSelector('[data-testid="chronicle-log"]', { state: "hidden" });
+
     await page.screenshot({ path: path.join(SHOT_DIR, "02-gathering-tabletop.png"), fullPage: true });
-    console.log("[E2E] Entered The Gathering tabletop.");
+    console.log("[E2E] Entered The Gathering tabletop (verified Chronicle minimized by default, expand & minimize).");
 
     // 2b. Verify card hover zoom overlay portal
     const firstCard = page.locator('[data-testid="inv-panel-inv1"] .card-frame').first();
@@ -636,6 +645,194 @@ async function main() {
       throw new Error(`Expected Mythos prompt after recovery, got: ${recStory}`);
     }
     console.log(`[E2E] Verified stuck post-Ghoul-Priest upkeep save auto-recovers into ${recRound} Mythos prompt.`);
+
+    // 11. Verify heavily attached locations resize dynamically with zero pairwise overlap and SVG lines
+    const mkAtt = (uid, code, locId) => ({
+      uid,
+      card: byCode[code],
+      ownerId: "encounter",
+      controllerId: "encounter",
+      attachedTo: locId,
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 0,
+      attachedByUids: [],
+    });
+    const overlapSave = JSON.parse(JSON.stringify(gatheringSave));
+    overlapSave.locations = [
+      {
+        id: "01112",
+        card: byCode["01112"],
+        revealed: true,
+        clues: 0,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 1,
+        gridCol: 1,
+        attachments: [mkAtt("att_bar", "01038", "01112")],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+      {
+        id: "01113",
+        card: byCode["01113"],
+        revealed: true,
+        clues: 2,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 0,
+        gridCol: 1,
+        attachments: [mkAtt("att_fog_1", "01168", "01113"), mkAtt("att_ld_1", "01174", "01113")],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+      {
+        id: "01114",
+        card: byCode["01114"],
+        revealed: false,
+        clues: 2,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 2,
+        gridCol: 1,
+        attachments: [],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+      {
+        id: "01115",
+        card: byCode["01115"],
+        revealed: true,
+        clues: 0,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 1,
+        gridCol: 2,
+        attachments: [mkAtt("att_lita_2", "01117", "01115"), mkAtt("att_fog_2", "01168", "01115")],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+    ];
+    overlapSave.investigators[0].locationId = "01112";
+    overlapSave.investigators[1].locationId = "01112";
+    overlapSave.enemies = [
+      {
+        uid: "e2e_gp_ov",
+        card: byCode["01116"],
+        locationId: "01112",
+        engagedWith: null,
+        damage: 0,
+        doom: 0,
+        exhausted: false,
+        isWeakness: false,
+        enteredPlayRound: 2,
+      },
+    ];
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, overlapSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="location-01113"] [data-testid="location-card-01174"]');
+    await page.waitForSelector('[data-testid="location-01115"] [data-testid="location-card-01117"]');
+    await waitForImages();
+    await page.waitForTimeout(150);
+
+    const overlapCheck = await page.evaluate(() => {
+      const els = Array.from(document.querySelectorAll('[data-testid^="location-"]')).filter((el) =>
+        /^location-\d+$/.test(el.getAttribute("data-testid") || "")
+      );
+      const rects = els.map((el) => ({ id: el.getAttribute("data-testid"), r: el.getBoundingClientRect() }));
+      const overlaps = [];
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i].r;
+          const b = rects[j].r;
+          const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (ox > 1 && oy > 1) {
+            overlaps.push(`${rects[i].id} overlaps ${rects[j].id} by ${ox.toFixed(1)}x${oy.toFixed(1)}`);
+          }
+        }
+      }
+      const lineCount = document.querySelectorAll("svg line").length;
+      return { count: rects.length, overlaps, lineCount };
+    });
+    if (overlapCheck.overlaps.length > 0) {
+      throw new Error(`Location card overlap detected: ${overlapCheck.overlaps.join("; ")}`);
+    }
+    if (overlapCheck.lineCount < 2) {
+      throw new Error(`Expected SVG connection lines on map, found ${overlapCheck.lineCount}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "11-location-attachments-no-overlap.png"), fullPage: true });
+    console.log(`[E2E] Verified ${overlapCheck.count} heavily attached locations have zero overlap and ${overlapCheck.lineCount} SVG lines.`);
+
+    // 12. Verify multi-copy XP upgrades (e.g. 2x Magnifying Glass) in inter-scenario resolution dialog
+    const resSave = JSON.parse(JSON.stringify(gatheringSave));
+    resSave.mode = "campaign";
+    resSave.gameOver = false;
+    resSave.phase = "resolution";
+    resSave.investigators[1].name = "Daisy Walker";
+    resSave.investigators[1].card = daisyCard;
+    resSave.investigators[1].xp = 5;
+    resSave.investigators[1].deckCardCodes = ["01030", "01030", "01031", "01032"];
+    resSave.investigators[1].cardsByCode = {
+      ...resSave.investigators[1].cardsByCode,
+      "01030": byCode["01030"],
+    };
+    resSave.pendingPrompt = {
+      type: "resolution",
+      scenarioId: "torch",
+      resolutionId: "R1",
+      title: "Resolution 1 — The House Always Burns",
+      body: ["You flee the burning house and press onward into Arkham."],
+      outcome: "win",
+      xpAwarded: 5,
+      victoryDisplay: [],
+      campaignNotesAdded: ["Your house has burned to the ground."],
+      traumaNotes: [],
+      litaAvailable: true,
+      nextScenarioId: "arkham",
+    };
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, resSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="upg-plus-inv2-01040"]');
+    await page.click('[data-testid="upg-plus-inv2-01040"]');
+    await page.click('[data-testid="upg-plus-inv2-01040"]');
+    const qtyText = await page.locator('[data-testid="upg-qty-inv2-01040"]').innerText();
+    if (qtyText.trim() !== "2") {
+      throw new Error(`Expected 2 copies of Magnifying Glass (1) selected, got: ${qtyText}`);
+    }
+    const plusDisabled = await page.locator('[data-testid="upg-plus-inv2-01040"]').isDisabled();
+    if (!plusDisabled) {
+      throw new Error("Expected + button for Magnifying Glass (1) to be disabled at deck_limit 2.");
+    }
+    const resText = await page.locator('[data-testid="resolution-modal"]').innerText();
+    if (!resText.includes("3 XP left")) {
+      throw new Error(`Expected 3 XP left after selecting 2x 1-XP Magnifying Glass from 5 XP, got: ${resText}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "12-multi-upgrade-resolution.png") });
+    await page.click('button:has-text("Proceed to Next Scenario")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="choose-turn-modal"], [data-testid="story-modal"], [data-testid="mulligan-modal"]', { timeout: 10000 });
+    const nextHeader = await page.locator("header").innerText();
+    if (!/Midnight Masks/i.test(nextHeader)) {
+      throw new Error(`Expected transition to Midnight Masks after resolution, got header: ${nextHeader}`);
+    }
+    console.log("[E2E] Verified multi-copy XP upgrades (2x Magnifying Glass) and transition to Midnight Masks.");
 
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);

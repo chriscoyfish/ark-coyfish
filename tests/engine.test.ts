@@ -842,4 +842,31 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     expect(afterHealthy.round).toBe(healthy.round);
     expect(afterHealthy.pendingPrompt).toBeNull();
   });
+
+  it("supports multiple-copy XP upgrades, swaps lower-XP copies, and enforces deck_limit 2", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 930));
+    const daisy = s.investigators[1];
+    daisy.card = getCoreCard("01002");
+    daisy.name = "Daisy Walker";
+    daisy.xp = 4;
+    daisy.deckCardCodes = ["01030", "01030", "01031", "01032"];
+    daisy.cardsByCode["01030"] = getCoreCard("01030");
+    s.pendingPrompt = buildResolutionPrompt(s, "R1");
+    // Reset Daisy XP explicitly to 4 after buildResolutionPrompt awards scenario XP
+    s.investigators[1].xp = 4;
+
+    s = gameReducer(s, {
+      type: "PROCEED_RESOLUTION",
+      addLitaToInvId: "inv1",
+      upgrades: [
+        { invId: "inv2", addCode: "01040" }, // Magnifying Glass (1)
+        { invId: "inv2", addCode: "01040" }, // 2nd Magnifying Glass (1)
+        { invId: "inv2", addCode: "01040" }, // 3rd should be blocked by deck_limit: 2
+      ],
+    });
+    const daisyAfter = s.investigators[1];
+    expect(daisyAfter.xp).toBe(2); // Spent 2 XP, 3rd copy rejected
+    expect(daisyAfter.deckCardCodes.filter((c) => c === "01040").length).toBe(2);
+    expect(daisyAfter.deckCardCodes.filter((c) => c === "01030").length).toBe(0); // Both Lv0 swapped out!
+  });
 });

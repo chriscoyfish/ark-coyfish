@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, RotateCcw, Shield, Sparkles, Trophy, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Flame, Minus, Plus, RotateCcw, Shield, Sparkles, Trophy, Undo2 } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PendingPrompt, SkillType } from "@/engine/types";
-import { getCoreUpgradeOptions } from "@/data/notzData";
+import { CORE_CARDS_BY_CODE, getCoreUpgradeOptions } from "@/data/notzData";
 import {
   getActiveInvestigators,
   getEnemy,
@@ -177,7 +177,7 @@ export function PromptOverlay({
   const maxWidthCls =
     prompt.type === "mulligan"
       ? "max-w-6xl"
-      : isTurnOrder && (state.scenario.mythosDrawnCards?.length ?? 0) > 0
+      : prompt.type === "resolution" || (isTurnOrder && (state.scenario.mythosDrawnCards?.length ?? 0) > 0)
       ? "max-w-3xl"
       : "max-w-2xl";
   const backdropCls = isTurnOrder ? "bg-black/45" : "bg-black/80 backdrop-blur-sm";
@@ -248,7 +248,7 @@ export function PromptOverlay({
           <ReactionModal prompt={prompt} dispatch={dispatch} />
         )}
         {prompt.type === "resolution" && (
-          <ResolutionModal state={state} prompt={prompt} dispatch={dispatch} />
+          <ResolutionModal state={state} prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
         )}
         {prompt.type === "player_window" && (
           <div className="arkham-panel relative rounded-2xl p-6 text-center">
@@ -1528,25 +1528,43 @@ function ResolutionModal({
   state,
   prompt,
   dispatch,
+  onInspect,
 }: {
   state: GameState;
   prompt: Extract<PendingPrompt, { type: "resolution" }>;
   dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
 }) {
   const [litaTarget, setLitaTarget] = useState<string>(state.leadInvestigatorId);
   const [upgrades, setUpgrades] = useState<Array<{ invId: string; addCode: string }>>([]);
 
-  const toggleUpgrade = (invId: string, addCode: string, cost: number) => {
+  const adjustUpgrade = (invId: string, card: ArkhamCard, delta: 1 | -1) => {
     const inv = state.investigators.find((i) => i.id === invId)!;
-    const spent = upgrades
-      .filter((u) => u.invId === invId)
-      .reduce((s, u) => s + (inv.cardsByCode[u.addCode]?.xp ?? getCoreUpgradeOptions(inv.card, 99).find((c) => c.code === u.addCode)?.xp ?? 0), 0);
-    const exists = upgrades.some((u) => u.invId === invId && u.addCode === addCode);
-    if (exists) {
-      setUpgrades((prev) => prev.filter((u) => !(u.invId === invId && u.addCode === addCode)));
-    } else if (spent + cost <= inv.xp) {
-      setUpgrades((prev) => [...prev, { invId, addCode }]);
-    }
+    const cost = card.xp ?? 0;
+    const deckLimit = card.deck_limit ?? 2;
+    const alreadyInDeck = inv.deckCardCodes.filter((c) => c === card.code).length;
+    const maxAddable = Math.max(0, deckLimit - alreadyInDeck);
+
+    setUpgrades((prev) => {
+      const currentCount = prev.filter((u) => u.invId === invId && u.addCode === card.code).length;
+      if (delta === -1) {
+        if (currentCount <= 0) return prev;
+        const idx = prev.findIndex((u) => u.invId === invId && u.addCode === card.code);
+        return idx === -1 ? prev : [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+      }
+      const spent = prev
+        .filter((u) => u.invId === invId)
+        .reduce(
+          (s, u) =>
+            s +
+            (inv.cardsByCode[u.addCode]?.xp ??
+              CORE_CARDS_BY_CODE[u.addCode]?.xp ??
+              0),
+          0
+        );
+      if (currentCount >= maxAddable || spent + cost > inv.xp) return prev;
+      return [...prev, { invId, addCode: card.code }];
+    });
   };
 
   return (
@@ -1632,32 +1650,89 @@ function ResolutionModal({
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {state.investigators.map((inv) => {
-              const opts = getCoreUpgradeOptions(inv.card, inv.xp).slice(0, 8);
-              const spent = upgrades
-                .filter((u) => u.invId === inv.id)
-                .reduce((s, u) => s + (opts.find((o) => o.code === u.addCode)?.xp ?? 0), 0);
+              const opts = getCoreUpgradeOptions(inv.card, inv.xp);
+              const invUpgrades = upgrades.filter((u) => u.invId === inv.id);
+              const spent = invUpgrades.reduce(
+                (s, u) => s + (inv.cardsByCode[u.addCode]?.xp ?? CORE_CARDS_BY_CODE[u.addCode]?.xp ?? 0),
+                0
+              );
+              const remainingXp = inv.xp - spent;
+              const totalSelected = invUpgrades.length;
               return (
                 <div key={inv.id} className="text-xs">
-                  <div className="mb-1 font-arkham text-sm text-[#f6e7c4]">
-                    {inv.name} <span className="font-mono text-xs text-[#efd084]">({inv.xp - spent} XP left)</span>
+                  <div className="mb-1.5 font-arkham text-sm text-[#f6e7c4]">
+                    {inv.name}{" "}
+                    <span className="font-mono text-xs text-[#efd084]">
+                      ({remainingXp} XP left{totalSelected > 0 ? ` · ${totalSelected} selected` : ""})
+                    </span>
                   </div>
-                  <div className="max-h-32 space-y-1 overflow-y-auto">
+                  <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
                     {opts.map((card) => {
-                      const picked = upgrades.some((u) => u.invId === inv.id && u.addCode === card.code);
+                      const cost = card.xp ?? 0;
+                      const deckLimit = card.deck_limit ?? 2;
+                      const alreadyInDeck = inv.deckCardCodes.filter((c) => c === card.code).length;
+                      const maxAddable = Math.max(0, deckLimit - alreadyInDeck);
+                      const qty = invUpgrades.filter((u) => u.addCode === card.code).length;
+                      const lowerCopies = inv.deckCardCodes.filter((c) => {
+                        if (c === card.code) return false;
+                        const existing = inv.cardsByCode[c] ?? CORE_CARDS_BY_CODE[c];
+                        return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < cost);
+                      }).length;
+                      const canAdd = qty < maxAddable && cost <= remainingXp;
                       return (
-                        <button
+                        <div
                           key={card.code}
-                          onClick={() => toggleUpgrade(inv.id, card.code, card.xp ?? 0)}
-                          className={`flex w-full items-center justify-between rounded border px-2 py-1 text-left text-[11px] ${
-                            picked ? "border-emerald-300/60 bg-[#0d2d22]/75 text-emerald-100" : "border-white/10 bg-[#14100d] text-[#d5c8ae]"
+                          className={`flex items-center justify-between gap-2 rounded border px-2 py-1 text-[11px] ${
+                            qty > 0
+                              ? "border-emerald-300/60 bg-[#0d2d22]/75 text-emerald-100"
+                              : "border-white/10 bg-[#14100d] text-[#d5c8ae]"
                           }`}
                         >
-                          <span className="truncate">{card.name}</span>
-                          <span className="flex items-center gap-1 font-mono font-bold text-[#efd084]">
-                            {picked && <Check className="h-3 w-3 text-emerald-300" />}
-                            {card.xp} XP
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => onInspect(card)}
+                            title={`Inspect ${card.name}`}
+                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:text-[#fff1cf]"
+                          >
+                            <span className="truncate font-semibold">{card.name}</span>
+                            {lowerCopies > 0 && (
+                              <span className="shrink-0 rounded border border-amber-400/40 bg-amber-950/60 px-1 font-mono text-[9px] text-amber-200">
+                                Replaces Lv0
+                              </span>
+                            )}
+                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="font-mono font-bold text-[#efd084]">{cost} XP</span>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                data-testid={`upg-minus-${inv.id}-${card.code}`}
+                                disabled={qty <= 0}
+                                onClick={() => adjustUpgrade(inv.id, card, -1)}
+                                aria-label={`Remove one ${card.name}`}
+                                className="rounded border border-[#c9a24b]/40 bg-black/50 p-0.5 text-[#f3e3be] hover:border-[#f0cd7e] disabled:opacity-30"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <span
+                                data-testid={`upg-qty-${inv.id}-${card.code}`}
+                                className="w-4 text-center font-mono text-[11px] font-bold"
+                              >
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`upg-plus-${inv.id}-${card.code}`}
+                                disabled={!canAdd}
+                                onClick={() => adjustUpgrade(inv.id, card, 1)}
+                                aria-label={`Add one ${card.name}`}
+                                className="rounded border border-[#c9a24b]/40 bg-black/50 p-0.5 text-[#f3e3be] hover:border-[#f0cd7e] disabled:opacity-30"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
                       );
                     })}
                     {opts.length === 0 && <div className="text-[11px] italic text-[#8a7c64]">No affordable upgrades</div>}

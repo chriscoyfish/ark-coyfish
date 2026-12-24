@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpCircle, Flame, Search, Sparkles } from "lucide-react";
+import { ArrowUpCircle, Flame, PanelRightOpen, Search, Sparkles } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PhaseId } from "@/engine/types";
 import { getActClueThreshold, getActiveInvestigators, getCurrentAct } from "@/engine/queries";
 import { canAdvanceAct } from "@/engine/helpers";
@@ -38,6 +38,7 @@ export function GameTabletop({
 }) {
   const [inspectState, setInspectState] = useState<{ card: ArkhamCard; defaultBack: boolean } | null>(null);
   const [showAssist, setShowAssist] = useState(false);
+  const [showChronicle, setShowChronicle] = useState(false);
   const [openModal, setOpenModal] = useState<"bag" | "log" | "rules" | null>(null);
   const [dismissedPhaseEventId, setDismissedPhaseEventId] = useState<number>(
     () => state.phaseEvents?.[state.phaseEvents.length - 1]?.id ?? 0
@@ -101,21 +102,36 @@ export function GameTabletop({
         state={state}
         canUndo={canUndo}
         showAssist={showAssist}
+        showChronicle={showChronicle}
         onUndo={onUndo}
         onToggleAssist={() => setShowAssist((s) => !s)}
+        onToggleChronicle={() => setShowChronicle((v) => !v)}
         onOpenBag={() => setOpenModal("bag")}
         onOpenCampaignLog={() => setOpenModal("log")}
         onOpenRules={() => setOpenModal("rules")}
         onReset={onReset}
       />
 
-      {/* Main Tabletop Row: Victorian Baize Table + Weathered Parchment Chronicle */}
+      {/* Main Tabletop Row: Victorian Baize Table + Collapsible Weathered Parchment Chronicle */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="arkham-table relative rounded-2xl p-4 xl:col-span-9">
+        <div className={`arkham-table relative rounded-2xl p-4 ${showChronicle ? "xl:col-span-9" : "xl:col-span-12"}`}>
           <ArtDecoCorner position="tl" />
           <ArtDecoCorner position="tr" />
           <ArtDecoCorner position="bl" />
           <ArtDecoCorner position="br" />
+
+          {!showChronicle && (
+            <button
+              type="button"
+              data-testid="expand-chronicle-btn"
+              onClick={() => setShowChronicle(true)}
+              className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/50 bg-[#181410]/95 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#e6c882] shadow-lg transition hover:border-[#e6c26e] hover:text-white"
+              title="Expand Round Chronicle Log"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5 text-[#d9af52]" />
+              Chronicle ({state.log.length})
+            </button>
+          )}
 
           <div className="relative z-10 grid grid-cols-1 gap-4 lg:grid-cols-[232px_minmax(0,1fr)]">
             <AgendaActPanel
@@ -126,15 +142,18 @@ export function GameTabletop({
             />
             <LocationMap
               state={state}
+              expandedMap={!showChronicle}
               dispatch={dispatch}
               onInspect={handleInspect}
             />
           </div>
         </div>
 
-        <div className="xl:col-span-3">
-          <GameLog state={state} />
-        </div>
+        {showChronicle && (
+          <div className="xl:col-span-3">
+            <GameLog state={state} onMinimize={() => setShowChronicle(false)} />
+          </div>
+        )}
       </div>
 
       {/* Bottom: Side-by-Side 2-Handed Faction-Themed Investigator Desks */}

@@ -1368,22 +1368,44 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
         }
       }
 
-      // Apply inter-scenario XP upgrades
+      // Apply inter-scenario XP upgrades (enforcing deck_limit & swapping lower-XP copies of the same name)
       if (action.upgrades) {
         for (const upg of action.upgrades) {
           const targetInv = state.investigators.find((i) => i.id === upg.invId);
           const card = CORE_CARDS_BY_CODE[upg.addCode];
           if (!targetInv || !card) continue;
+          const deckLimit = card.deck_limit ?? 2;
+          const existingCopies = targetInv.deckCardCodes.filter((c) => c === upg.addCode).length;
+          if (existingCopies >= deckLimit) continue;
           const cost = card.xp ?? 0;
           if (targetInv.xp < cost) continue;
           targetInv.xp -= cost;
+          let replacedName: string | null = null;
           if (upg.removeCode) {
             const rIdx = targetInv.deckCardCodes.indexOf(upg.removeCode);
-            if (rIdx !== -1) targetInv.deckCardCodes.splice(rIdx, 1);
+            if (rIdx !== -1) {
+              targetInv.deckCardCodes.splice(rIdx, 1);
+              replacedName = targetInv.cardsByCode[upg.removeCode]?.name ?? CORE_CARDS_BY_CODE[upg.removeCode]?.name ?? upg.removeCode;
+            }
+          } else {
+            const lowerIdx = targetInv.deckCardCodes.findIndex((code) => {
+              if (code === upg.addCode) return false;
+              const existing = targetInv.cardsByCode[code] ?? CORE_CARDS_BY_CODE[code];
+              return Boolean(existing && existing.name === card.name && (existing.xp ?? 0) < cost);
+            });
+            if (lowerIdx !== -1) {
+              const [removedCode] = targetInv.deckCardCodes.splice(lowerIdx, 1);
+              const existing = targetInv.cardsByCode[removedCode] ?? CORE_CARDS_BY_CODE[removedCode];
+              replacedName = `${existing?.name ?? removedCode} (${existing?.xp ?? 0})`;
+            }
           }
           targetInv.deckCardCodes.push(upg.addCode);
           targetInv.cardsByCode[upg.addCode] = card;
-          addLog(state, "system", `${targetInv.name} spends ${cost} XP to add ${card.name} (${cost}).`);
+          addLog(
+            state,
+            "system",
+            `${targetInv.name} spends ${cost} XP to add ${card.name} (${cost})${replacedName ? `, replacing ${replacedName}` : ""}.`
+          );
         }
       }
 

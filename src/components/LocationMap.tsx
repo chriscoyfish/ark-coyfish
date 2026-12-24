@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Footprints, Search, AlertTriangle, Lock, Eye, Hand } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, LocationInstance } from "@/engine/types";
 import {
@@ -18,14 +18,23 @@ import { CardHoverZoomPortal, CardThumbnail, getCardImageUrl } from "./CardVisua
 
 export function LocationMap({
   state,
+  expandedMap = true,
   dispatch,
   onInspect,
 }: {
   state: GameState;
+  expandedMap?: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard, opts?: { defaultBack?: boolean }) => void;
 }) {
   const [hoveredLoc, setHoveredLoc] = useState<{ card: ArkhamCard; useBack: boolean; rect: DOMRect } | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [layout, setLayout] = useState<{
+    w: number;
+    h: number;
+    centers: Record<string, { x: number; y: number }>;
+  }>({ w: 0, h: 0, centers: {} });
 
   useEffect(() => {
     if (!hoveredLoc) return;
@@ -42,23 +51,61 @@ export function LocationMap({
     activeInv.actionsRemaining > 0;
   const moveTargetIds = new Set(canAct ? getMoveTargets(state, activeInv.locationId).map((l) => l.id) : []);
 
-  const maxRow = Math.max(0, ...state.locations.map((l) => l.gridRow));
   const maxCol = Math.max(0, ...state.locations.map((l) => l.gridCol));
   const cols = Math.max(3, maxCol + 1);
-  const rows = Math.max(1, maxRow + 1);
+  const minColW = expandedMap ? (cols >= 4 ? 190 : 205) : cols >= 4 ? 164 : 190;
+  const maxColW = expandedMap ? (cols >= 4 ? 248 : 264) : cols >= 4 ? 186 : 236;
+  const gapPx = 20;
+  const maxGridW = cols * maxColW + (cols - 1) * gapPx + 20;
 
-  const hasLocationCards = state.locations.some((l) => getLocationDisplayCards(state, l).length > 0);
-  const cellW = cols >= 4 ? 178 : 226;
-  const cellH = rows >= 3 ? (hasLocationCards ? 260 : 216) : hasLocationCards ? 268 : 228;
-  const padX = 10;
-  const padY = 12;
-  const svgW = cols * cellW + padX * 2;
-  const svgH = rows * cellH + padY * 2;
+  const layoutSig = `${expandedMap ? 1 : 0}|${state.locations
+    .map((l) => `${l.id}:${l.gridRow},${l.gridCol}:${l.revealed ? 1 : 0}:${l.attachments.length}`)
+    .join(";")}|${state.enemies.map((e) => `${e.uid}@${e.locationId}:${e.engagedWith ?? ""}`).join(";")}|${state.investigators
+    .map((i) => `${i.id}@${i.locationId}`)
+    .join(";")}`;
 
-  const centerOf = (loc: LocationInstance) => ({
-    x: padX + loc.gridCol * cellW + cellW / 2,
-    y: padY + loc.gridRow * cellH + cellH / 2,
-  });
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+
+    const measure = () => {
+      const w = grid.offsetWidth;
+      const h = grid.offsetHeight;
+      const nextCenters: Record<string, { x: number; y: number }> = {};
+      cardRefs.current.forEach((el, id) => {
+        nextCenters[id] = {
+          x: el.offsetLeft + el.offsetWidth / 2,
+          y: el.offsetTop + el.offsetHeight / 2,
+        };
+      });
+      setLayout((prev) => {
+        if (prev.w === w && prev.h === h) {
+          const prevKeys = Object.keys(prev.centers);
+          const nextKeys = Object.keys(nextCenters);
+          if (prevKeys.length === nextKeys.length) {
+            let same = true;
+            for (const k of nextKeys) {
+              const a = prev.centers[k];
+              const b = nextCenters[k];
+              if (!a || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5) {
+                same = false;
+                break;
+              }
+            }
+            if (same) return prev;
+          }
+        }
+        return { w, h, centers: nextCenters };
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(grid);
+    cardRefs.current.forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+  }, [layoutSig]);
 
   const edges: Array<{ a: LocationInstance; b: LocationInstance; key: string }> = [];
   const seen = new Set<string>();
@@ -78,29 +125,44 @@ export function LocationMap({
     <div className="relative overflow-x-auto">
       <ArtDecoDivider label={`The Mythos · ${state.scenario.name}`} />
 
-      <div className="relative mx-auto mt-2" style={{ width: svgW, minHeight: svgH }}>
+      <div
+        ref={gridRef}
+        className="relative mx-auto mt-2 grid items-start gap-5 px-2.5 py-3"
+        style={{
+          gridTemplateColumns: `repeat(${cols}, minmax(${minColW}px, ${maxColW}px))`,
+          maxWidth: maxGridW,
+        }}
+      >
         {/* SVG Brass Connection Lines */}
-        <svg width={svgW} height={svgH} className="pointer-events-none absolute inset-0" aria-hidden="true">
-          {edges.map(({ a, b, key }) => {
-            const p1 = centerOf(a);
-            const p2 = centerOf(b);
-            const highlighted =
-              (a.id === activeInv.locationId && moveTargetIds.has(b.id)) ||
-              (b.id === activeInv.locationId && moveTargetIds.has(a.id));
-            return (
-              <line
-                key={key}
-                x1={p1.x}
-                y1={p1.y}
-                x2={p2.x}
-                y2={p2.y}
-                stroke={highlighted ? "#e4be6a" : "rgba(201, 162, 75, 0.34)"}
-                strokeWidth={highlighted ? 3.5 : 2}
-                strokeDasharray={highlighted ? undefined : "6 5"}
-              />
-            );
-          })}
-        </svg>
+        {layout.w > 0 && layout.h > 0 && (
+          <svg
+            width={layout.w}
+            height={layout.h}
+            className="pointer-events-none absolute inset-0 z-0"
+            aria-hidden="true"
+          >
+            {edges.map(({ a, b, key }) => {
+              const p1 = layout.centers[a.id];
+              const p2 = layout.centers[b.id];
+              if (!p1 || !p2) return null;
+              const highlighted =
+                (a.id === activeInv.locationId && moveTargetIds.has(b.id)) ||
+                (b.id === activeInv.locationId && moveTargetIds.has(a.id));
+              return (
+                <line
+                  key={key}
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={p2.x}
+                  y2={p2.y}
+                  stroke={highlighted ? "#e4be6a" : "rgba(201, 162, 75, 0.34)"}
+                  strokeWidth={highlighted ? 3.5 : 2}
+                  strokeDasharray={highlighted ? undefined : "6 5"}
+                />
+              );
+            })}
+          </svg>
+        )}
 
         {/* Location Cards */}
         {state.locations.map((loc) => {
@@ -117,15 +179,16 @@ export function LocationMap({
           const specialAction = getLocationSpecialActionLabel(state, loc, activeInv);
           const artUrl = getCardImageUrl(loc.card, !loc.revealed && Boolean(loc.card.backimagesrc));
 
-          const left = padX + loc.gridCol * cellW + 10;
-          const top = padY + loc.gridRow * cellH + 10;
-
           return (
             <div
               key={loc.id}
+              ref={(el) => {
+                if (el) cardRefs.current.set(loc.id, el);
+                else cardRefs.current.delete(loc.id);
+              }}
               data-testid={`location-${loc.id}`}
-              style={{ left, top, width: cellW - 20, minHeight: cellH - 20 }}
-              className={`group absolute flex flex-col overflow-hidden rounded-xl border bg-[#0d1210] shadow-xl shadow-black/75 transition ${
+              style={{ gridColumn: loc.gridCol + 1, gridRow: loc.gridRow + 1 }}
+              className={`group relative z-10 flex min-h-[196px] w-full flex-col overflow-hidden rounded-xl border bg-[#0d1210] shadow-xl shadow-black/75 transition ${
                 isHere
                   ? "border-[#e4be6a] ring-2 ring-[#e4be6a]/50"
                   : isReachable
