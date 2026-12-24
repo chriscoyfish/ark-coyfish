@@ -9,6 +9,7 @@ import {
   getInvestigator,
   getInvestigatorMaxHealth,
   getInvestigatorMaxSanity,
+  getLocation,
   getSkillIconsForTest,
 } from "@/engine/queries";
 import {
@@ -25,6 +26,56 @@ import {
 import { CardThumbnail } from "./CardVisual";
 import { parseCardFeatures } from "@/engine/genericCardParser";
 
+function getPromptKey(prompt: PendingPrompt): string {
+  switch (prompt.type) {
+    case "choose_investigator_order":
+      return `order:${prompt.reason}`;
+    case "mulligan":
+      return `mulligan:${prompt.investigatorId}:${prompt.step ?? "select"}`;
+    case "skill_test":
+      return `st:${prompt.test.id}`;
+    case "assign_damage_horror":
+      return `dmg:${prompt.assignment.investigatorId}:${prompt.assignment.sourceName}`;
+    case "resolution":
+      return `res:${prompt.resolutionId}`;
+    default:
+      return `${prompt.type}:${prompt.id}`;
+  }
+}
+
+function getPromptSummary(state: GameState, prompt: PendingPrompt): { label: string; title: string; card?: ArkhamCard } {
+  switch (prompt.type) {
+    case "choose_investigator_order":
+      return { label: `Investigation Phase · Round ${toRoman(state.round)}`, title: "Choose Next Investigator" };
+    case "story":
+      return {
+        label: prompt.kind === "mythos_draw" ? "Encounter Card Drawn" : prompt.kind === "agenda" ? "Agenda Advances" : prompt.kind === "act" ? "Act Advances" : "Campaign Guide",
+        title: prompt.title,
+        card: prompt.card,
+      };
+    case "skill_test": {
+      const locCard = prompt.test.context.locationId ? getLocation(state, prompt.test.context.locationId)?.card : undefined;
+      return {
+        label: prompt.test.context.kind === "location_enter" || prompt.test.context.kind === "location_leave" ? "Location Revelation Event" : "Skill Test",
+        title: prompt.test.difficultyLabel,
+        card: locCard,
+      };
+    }
+    case "assign_damage_horror":
+      return { label: "Assign Damage / Horror", title: prompt.assignment.sourceName, card: prompt.assignment.sourceCard };
+    case "choose_option":
+      return { label: "Decision Required", title: prompt.title, card: prompt.card };
+    case "choose_cards":
+      return { label: "Select Cards", title: prompt.title };
+    case "reorder_cards":
+      return { label: "Reorder Cards", title: prompt.title };
+    case "reaction_window":
+      return { label: "Reaction Window", title: prompt.title };
+    default:
+      return { label: "Prompt", title: "Action Required" };
+  }
+}
+
 export function PromptOverlay({
   state,
   dispatch,
@@ -34,15 +85,18 @@ export function PromptOverlay({
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
 }) {
-  const [peekingBoard, setPeekingBoard] = useState(false);
+  const [peekedPromptKey, setPeekedPromptKey] = useState<string | null>(null);
   const prompt = state.pendingPrompt;
   if (!prompt) return null;
 
+  const promptKey = getPromptKey(prompt);
   const isTurnOrder = prompt.type === "choose_investigator_order";
-  const isPeeking = peekingBoard && isTurnOrder;
+  const canPeek = prompt.type !== "mulligan" && prompt.type !== "resolution" && prompt.type !== "player_window";
+  const isPeeking = canPeek && peekedPromptKey === promptKey;
 
   if (isPeeking) {
     const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
+    const summary = getPromptSummary(state, prompt);
     return (
       <div
         className="arkham-panel fixed left-1/2 top-3 z-40 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-xl px-4 py-2.5 shadow-2xl"
@@ -50,45 +104,62 @@ export function PromptOverlay({
       >
         <div className="text-left">
           <div className="font-display text-[9px] font-bold uppercase tracking-[0.2em] text-[#d9b66b]">
-            Investigation Phase · Round {toRoman(state.round)}
+            {summary.label}
           </div>
-          <div className="font-arkham text-sm text-[#faf0d7]">Choose Next Investigator</div>
+          <div className="font-arkham text-sm text-[#faf0d7]">{summary.title}</div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {unacted.map((inv) => (
+          {isTurnOrder &&
+            unacted.map((inv) => (
+              <button
+                key={inv.id}
+                data-testid={`pick-turn-${inv.id}`}
+                onClick={() => {
+                  setPeekedPromptKey(null);
+                  dispatch({ type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: inv.id });
+                }}
+                className="rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+              >
+                {inv.name}
+              </button>
+            ))}
+          {!isTurnOrder && summary.card && (
             <button
-              key={inv.id}
-              data-testid={`pick-turn-${inv.id}`}
-              onClick={() => {
-                setPeekingBoard(false);
-                dispatch({ type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: inv.id });
-              }}
-              className="rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#140e07] hover:brightness-110"
+              type="button"
+              onClick={() => onInspect(summary.card!)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
             >
-              {inv.name}
+              <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> Inspect {summary.card.name}
             </button>
-          ))}
+          )}
           <button
             type="button"
             data-testid="toggle-peek-board-btn"
-            onClick={() => setPeekingBoard(false)}
+            onClick={() => setPeekedPromptKey(null)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1a150f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
           >
-            <EyeOff className="h-3.5 w-3.5" /> Show Selection Modal
+            <EyeOff className="h-3.5 w-3.5" /> {isTurnOrder ? "Show Selection Modal" : "Return to Prompt"}
           </button>
         </div>
       </div>
     );
   }
 
-  const maxWidthCls = prompt.type === "mulligan" ? "max-w-6xl" : "max-w-2xl";
+  const maxWidthCls =
+    prompt.type === "mulligan"
+      ? "max-w-6xl"
+      : isTurnOrder && (state.scenario.mythosDrawnCards?.length ?? 0) > 0
+      ? "max-w-3xl"
+      : "max-w-2xl";
   const backdropCls = isTurnOrder ? "bg-black/45" : "bg-black/80 backdrop-blur-sm";
+
+  const onPeekBoard = () => setPeekedPromptKey(promptKey);
 
   return (
     <div className={`fixed inset-0 z-40 flex items-center justify-center overflow-y-auto p-3 ${backdropCls}`}>
       <div className={`my-auto w-full ${maxWidthCls}`}>
         {prompt.type === "story" && (
-          <StoryModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+          <StoryModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} onPeekBoard={onPeekBoard} />
         )}
         {prompt.type === "mulligan" && (
           <MulliganModal
@@ -103,20 +174,38 @@ export function PromptOverlay({
           <ChooseTurnOrderModal
             state={state}
             dispatch={(action) => {
-              setPeekingBoard(false);
+              setPeekedPromptKey(null);
               dispatch(action);
             }}
-            onPeekBoard={() => setPeekingBoard(true)}
+            onPeekBoard={onPeekBoard}
+            onInspect={onInspect}
           />
         )}
         {prompt.type === "skill_test" && (
-          <SkillTestModal state={state} test={prompt.test} dispatch={dispatch} />
+          <SkillTestModal
+            state={state}
+            test={prompt.test}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onPeekBoard={onPeekBoard}
+          />
         )}
         {prompt.type === "assign_damage_horror" && (
-          <DamageAssignModal state={state} assignment={prompt.assignment} dispatch={dispatch} />
+          <DamageAssignModal
+            state={state}
+            assignment={prompt.assignment}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onPeekBoard={onPeekBoard}
+          />
         )}
         {prompt.type === "choose_option" && (
-          <ChooseOptionModal prompt={prompt} dispatch={dispatch} />
+          <ChooseOptionModal
+            prompt={prompt}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onPeekBoard={onPeekBoard}
+          />
         )}
         {prompt.type === "choose_cards" && (
           <ChooseCardsModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
@@ -153,11 +242,14 @@ function StoryModal({
   prompt,
   dispatch,
   onInspect,
+  onPeekBoard,
 }: {
   prompt: Extract<PendingPrompt, { type: "story" }>;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onPeekBoard: () => void;
 }) {
+  const isMythosDraw = prompt.kind === "mythos_draw";
   return (
     <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 shadow-2xl" data-testid="story-modal">
       <ArtDecoCorner position="tl" />
@@ -165,28 +257,62 @@ function StoryModal({
       <ArtDecoCorner position="bl" />
       <ArtDecoCorner position="br" />
 
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
-            {prompt.kind === "agenda" ? "Agenda Advances" : prompt.kind === "act" ? "Act Advances" : "Campaign Guide"}
+      {isMythosDraw && prompt.card ? (
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+          <div className="mx-auto w-44 shrink-0 sm:mx-0 sm:w-48">
+            <CardThumbnail card={prompt.card} onClick={() => onInspect(prompt.card!)} className="w-full" />
           </div>
-          <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
-          {prompt.subtitle && <p className="mt-0.5 font-mono text-xs text-[#bcae92]">{prompt.subtitle}</p>}
+          <div className="min-w-0 flex-1">
+            <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-rose-300">
+              Mythos Phase · Encounter Card Drawn
+            </div>
+            <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+            {prompt.subtitle && <p className="mt-0.5 font-mono text-xs text-[#bcae92]">{prompt.subtitle}</p>}
+            <div className="arkham-parchment mt-4 space-y-2 rounded-xl p-4 text-sm leading-relaxed">
+              {prompt.body.map((p, idx) => (
+                <div
+                  key={idx}
+                  className={idx === 0 ? "font-display text-[11px] font-bold uppercase tracking-wider text-[#6d4f27]" : "arkham-inline-text"}
+                  dangerouslySetInnerHTML={{ __html: formatArkhamText(p) }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
-        {prompt.card && (
-          <div className="w-28 shrink-0">
-            <CardThumbnail card={prompt.card} landscape onClick={() => onInspect(prompt.card!)} className="w-full" />
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+                {prompt.kind === "agenda" ? "Agenda Advances" : prompt.kind === "act" ? "Act Advances" : "Campaign Guide"}
+              </div>
+              <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+              {prompt.subtitle && <p className="mt-0.5 font-mono text-xs text-[#bcae92]">{prompt.subtitle}</p>}
+            </div>
+            {prompt.card && (
+              <div className="w-28 shrink-0">
+                <CardThumbnail card={prompt.card} landscape onClick={() => onInspect(prompt.card!)} className="w-full" />
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      <div className="arkham-parchment mt-4 space-y-2.5 rounded-xl p-4 text-base leading-relaxed">
-        {prompt.body.map((p, idx) => (
-          <p key={idx}>{p}</p>
-        ))}
-      </div>
+          <div className="arkham-parchment mt-4 space-y-2.5 rounded-xl p-4 text-base leading-relaxed">
+            {prompt.body.map((p, idx) => (
+              <p key={idx}>{p}</p>
+            ))}
+          </div>
+        </>
+      )}
 
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="toggle-peek-board-btn"
+          onClick={onPeekBoard}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+        >
+          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
+        </button>
         <button
           onClick={() => dispatch({ type: "DISMISS_STORY" })}
           data-testid="story-dismiss-btn"
@@ -463,12 +589,15 @@ function ChooseTurnOrderModal({
   state,
   dispatch,
   onPeekBoard,
+  onInspect,
 }: {
   state: GameState;
   dispatch: (action: GameAction) => void;
   onPeekBoard: () => void;
+  onInspect: (card: ArkhamCard) => void;
 }) {
   const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
+  const drawn = state.scenario.mythosDrawnCards ?? [];
   return (
     <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6 text-center shadow-2xl" data-testid="choose-turn-modal">
       <ArtDecoCorner position="tl" />
@@ -491,6 +620,31 @@ function ChooseTurnOrderModal({
           <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board Behind Modal
         </button>
       </div>
+
+      {drawn.length > 0 && (
+        <div className="mt-4 rounded-xl border border-rose-400/35 bg-black/45 p-3" data-testid="mythos-drawn-summary">
+          <div className="mb-2 font-display text-[10px] font-bold uppercase tracking-[0.18em] text-rose-300">
+            Drawn This Mythos Phase
+          </div>
+          <div className="flex flex-wrap items-start justify-center gap-4">
+            {drawn.map((rec, i) => (
+              <div key={`${rec.card.code}_${i}`} className="flex flex-col items-center gap-1">
+                <CardThumbnail
+                  card={rec.card}
+                  onClick={() => onInspect(rec.card)}
+                  className="w-20 sm:w-24"
+                />
+                <span className="max-w-[100px] truncate font-arkham text-xs text-[#f6e7c4]">
+                  {rec.card.name}
+                </span>
+                <span className="rounded-sm border border-[#c9a24b]/35 bg-[#1c160f] px-1.5 py-0.5 font-mono text-[9px] text-[#cbb995]">
+                  {rec.investigatorName.split(" ")[0]}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {unacted.map((inv) => (
@@ -518,14 +672,20 @@ function SkillTestModal({
   state,
   test,
   dispatch,
+  onInspect,
+  onPeekBoard,
 }: {
   state: GameState;
   test: Extract<PendingPrompt, { type: "skill_test" }>["test"];
   dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+  onPeekBoard: () => void;
 }) {
   const inv = getInvestigator(state, test.investigatorId);
   const committedIcons = test.committedCards.reduce((s, c) => s + getSkillIconsForTest(c.card, test.skill), 0);
   const totalBeforeToken = test.baseSkillValue + committedIcons + test.fastPumpBonus;
+  const locCard = test.context.locationId ? getLocation(state, test.context.locationId)?.card : undefined;
+  const isLocationEvent = test.context.kind === "location_enter" || test.context.kind === "location_leave";
 
   const ally = !test.context.peril
     ? state.investigators.find((o) => o.id !== inv.id && !o.eliminated && o.locationId === inv.locationId)
@@ -558,11 +718,26 @@ function SkillTestModal({
       <ArtDecoCorner position="br" />
 
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
-            Skill Test · {inv.name} {test.context.peril ? "· PERIL" : ""}
+        <div className="flex min-w-0 items-start gap-3">
+          {locCard && (
+            <div className={`${isLocationEvent ? "w-20 sm:w-24" : "w-14 sm:w-16"} shrink-0`}>
+              <CardThumbnail card={locCard} onClick={() => onInspect(locCard)} className="w-full" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+              {isLocationEvent ? "Location Revelation Event" : "Skill Test"} · {inv.name} {test.context.peril ? "· PERIL" : ""}
+            </div>
+            <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
+            <button
+              type="button"
+              data-testid="toggle-peek-board-btn"
+              onClick={onPeekBoard}
+              className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/50 bg-[#1c160f] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e]"
+            >
+              <Eye className="h-3 w-3 text-[#e4be6a]" /> View Board
+            </button>
           </div>
-          <h2 className="font-arkham text-2xl text-[#faf0d7]">{test.difficultyLabel}</h2>
         </div>
         <div className="rounded-xl border border-[#c9a24b]/45 bg-black/55 px-4 py-2 text-center">
           <div className="flex items-center justify-center gap-1.5 font-display text-[9px] uppercase tracking-widest text-[#bcae92]">
@@ -834,10 +1009,14 @@ function DamageAssignModal({
   state,
   assignment,
   dispatch,
+  onInspect,
+  onPeekBoard,
 }: {
   state: GameState;
   assignment: Extract<PendingPrompt, { type: "assign_damage_horror" }>["assignment"];
   dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+  onPeekBoard: () => void;
 }) {
   const inv = getInvestigator(state, assignment.investigatorId);
   const eligible = inv.assets.filter(
@@ -874,17 +1053,26 @@ function DamageAssignModal({
       <ArtDecoCorner position="bl" />
       <ArtDecoCorner position="br" />
 
-      <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.2em] text-rose-300">
-        <SkullTokenSvg className="h-4 w-4" /> Assign Damage / Horror · {inv.name}
-      </div>
-      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Source: {assignment.sourceName}</h2>
-      <div className="mt-2.5 flex flex-wrap gap-2">
-        <HealthChit value={assignment.damage + assignment.directDamage} />
-        <SanityChit value={assignment.horror + assignment.directHorror} />
-        {(assignment.directDamage > 0 || assignment.directHorror > 0) && (
-          <span className="self-center font-mono text-[11px] text-rose-200">
-            (includes {assignment.directDamage}D / {assignment.directHorror}H direct)
-          </span>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.2em] text-rose-300">
+            <SkullTokenSvg className="h-4 w-4" /> Assign Damage / Horror · {inv.name}
+          </div>
+          <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Source: {assignment.sourceName}</h2>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <HealthChit value={assignment.damage + assignment.directDamage} />
+            <SanityChit value={assignment.horror + assignment.directHorror} />
+            {(assignment.directDamage > 0 || assignment.directHorror > 0) && (
+              <span className="self-center font-mono text-[11px] text-rose-200">
+                (includes {assignment.directDamage}D / {assignment.directHorror}H direct)
+              </span>
+            )}
+          </div>
+        </div>
+        {assignment.sourceCard && (
+          <div className="w-24 shrink-0 sm:w-28">
+            <CardThumbnail card={assignment.sourceCard} onClick={() => onInspect(assignment.sourceCard!)} className="w-full" />
+          </div>
         )}
       </div>
 
@@ -937,7 +1125,15 @@ function DamageAssignModal({
         })}
       </div>
 
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="toggle-peek-board-btn"
+          onClick={onPeekBoard}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+        >
+          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
+        </button>
         <button
           onClick={() =>
             dispatch({
@@ -963,9 +1159,13 @@ function DamageAssignModal({
 function ChooseOptionModal({
   prompt,
   dispatch,
+  onInspect,
+  onPeekBoard,
 }: {
   prompt: Extract<PendingPrompt, { type: "choose_option" }>;
   dispatch: (action: GameAction) => void;
+  onInspect: (card: ArkhamCard) => void;
+  onPeekBoard: () => void;
 }) {
   return (
     <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
@@ -974,9 +1174,18 @@ function ChooseOptionModal({
       <ArtDecoCorner position="bl" />
       <ArtDecoCorner position="br" />
 
-      <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">Decision Required</div>
-      <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
-      <p className="mt-2 font-story text-base text-[#dfd4bc]">{prompt.body}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">Decision Required</div>
+          <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">{prompt.title}</h2>
+          <p className="mt-2 font-story text-base text-[#dfd4bc]">{prompt.body}</p>
+        </div>
+        {prompt.card && (
+          <div className="w-24 shrink-0 sm:w-28">
+            <CardThumbnail card={prompt.card} onClick={() => onInspect(prompt.card!)} className="w-full" />
+          </div>
+        )}
+      </div>
       <div className="mt-4 flex flex-col gap-2">
         {prompt.options.map((opt) => (
           <button
@@ -989,6 +1198,16 @@ function ChooseOptionModal({
             {opt.description && <div className="mt-0.5 text-xs italic text-[#bcae92]">{opt.description}</div>}
           </button>
         ))}
+      </div>
+      <div className="mt-4 flex justify-start">
+        <button
+          type="button"
+          data-testid="toggle-peek-board-btn"
+          onClick={onPeekBoard}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+        >
+          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
+        </button>
       </div>
     </div>
   );

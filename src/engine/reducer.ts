@@ -2481,6 +2481,7 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
         investigatorId: inv.id,
         title: "Graveyard — Failed Willpower (3)",
         body: "Choose one:",
+        card: getLocation(state, "01133")?.card,
         options: [
           { id: "horror", label: "Take 2 horror" },
           { id: "move", label: "Move back to Rivertown" },

@@ -360,15 +360,32 @@ export interface PendingDamageAssignment {
   directDamage: number;
   directHorror: number;
   sourceName: string;
+  sourceCard?: ArkhamCard;
   sourceEnemyUid?: string;
   sourceEnemyName?: string;
   isEnemyAttack: boolean;
   continuation?: Continuation;
 }
 
+export interface PhaseTransitionEvent {
+  id: number;
+  round: number;
+  phase: PhaseId;
+  title: string;
+  subtitle: string;
+}
+
+export interface MythosDrawRecord {
+  round: number;
+  investigatorId: string;
+  investigatorName: string;
+  card: ArkhamCard;
+}
+
 export type Continuation =
   | { type: "none" }
   | { type: "mythos_draw_next"; invOrder: string[]; index: number }
+  | { type: "resolve_encounter_draw"; invId: string; cardInst: CardInstance; nextContinuation: Continuation }
   | { type: "mythos_after_draws" }
   | { type: "enemy_attacks_next"; queue: Array<{ enemyUid: string; invId: string }> }
   | { type: "enemy_phase_end" }
@@ -412,7 +429,7 @@ export type PendingPrompt =
       subtitle?: string;
       body: string[];
       buttonLabel: string;
-      kind: "intro" | "agenda" | "act" | "setup" | "effect";
+      kind: "intro" | "agenda" | "act" | "setup" | "effect" | "mythos_draw";
       card?: ArkhamCard;
       continuation?: Continuation;
     }
@@ -443,6 +460,7 @@ export type PendingPrompt =
       investigatorId?: string;
       title: string;
       body: string;
+      card?: ArkhamCard;
       options: PromptOption[];
       purpose: string;
       data?: Record<string, unknown>;
@@ -573,6 +591,7 @@ export interface ScenarioDeckState {
   actClues: number;
   encounterDeck: CardInstance[];
   encounterDiscard: CardInstance[];
+  mythosDrawnCards: MythosDrawRecord[];
   cultistDeck: EnemyInstance[];
   setAsideCards: CardInstance[];
   setAsideLocations: LocationInstance[];
@@ -604,6 +623,8 @@ export interface GameState {
   pendingPrompt: PendingPrompt | null;
   promptQueue: PendingPrompt[];
   log: LogEntry[];
+  phaseEvents: PhaseTransitionEvent[];
+  nextPhaseEventId: number;
   nextUid: number;
   nextLogId: number;
   gameOver: boolean;

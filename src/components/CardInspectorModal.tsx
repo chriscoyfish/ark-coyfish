@@ -8,12 +8,14 @@ import { ArtDecoCorner, FACTION_THEME, formatArkhamText } from "./ArkhamSymbols"
 
 export function CardInspectorModal({
   card,
+  defaultBack = false,
   onClose,
 }: {
   card: ArkhamCard | null;
+  defaultBack?: boolean;
   onClose: () => void;
 }) {
-  const [showBack, setShowBack] = useState(false);
+  const [showBack, setShowBack] = useState(Boolean(defaultBack));
 
   useEffect(() => {
     if (!card) return;
@@ -26,6 +28,7 @@ export function CardInspectorModal({
 
   if (!card) return null;
 
+  const isLocationBack = card.type_code === "location" && showBack;
   const hasBack = Boolean(card.back_text || card.backimagesrc);
   const theme = FACTION_THEME[card.faction_code] || FACTION_THEME.neutral;
   const isLandscape =
@@ -38,6 +41,7 @@ export function CardInspectorModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      data-testid="card-inspector-modal"
       onClick={onClose}
     >
       <div
@@ -64,6 +68,7 @@ export function CardInspectorModal({
             <img
               src={imgSrc}
               alt={card.name}
+              data-testid="card-inspector-img"
               referrerPolicy="no-referrer"
               className="w-full rounded-lg border border-[#c9a24b]/45 shadow-2xl"
             />
@@ -78,10 +83,17 @@ export function CardInspectorModal({
           {hasBack && (
             <button
               onClick={() => setShowBack((b) => !b)}
+              data-testid="card-inspector-flip-btn"
               className="flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/40 bg-[#181410] px-3 py-1 font-display text-[11px] font-bold uppercase tracking-wider text-[#e6c882] hover:border-[#e6c26e]"
             >
               <RotateCw className="h-3.5 w-3.5" />
-              {showBack ? "View Front" : "View Back"}
+              {card.type_code === "location"
+                ? showBack
+                  ? "Peek Revealed Front"
+                  : "View Unrevealed Back"
+                : showBack
+                ? "View Front"
+                : "View Back"}
             </button>
           )}
         </div>
@@ -99,7 +111,7 @@ export function CardInspectorModal({
                 </span>
               ) : null}
             </div>
-            {card.subname && <p className="mt-0.5 text-base italic text-[#cbb894]">{card.subname}</p>}
+            {!isLocationBack && card.subname && <p className="mt-0.5 text-base italic text-[#cbb894]">{card.subname}</p>}
 
             <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
               <span
@@ -140,12 +152,12 @@ export function CardInspectorModal({
                   San {card.sanity}
                 </span>
               )}
-              {card.shroud !== null && card.shroud !== undefined && (
+              {!isLocationBack && card.shroud !== null && card.shroud !== undefined && (
                 <span className="rounded border border-[#c9a24b]/40 bg-black/50 px-2 py-0.5 text-[#e9dfc9]">
                   Shroud {card.shroud}
                 </span>
               )}
-              {card.clues !== null && card.clues !== undefined && (
+              {!isLocationBack && card.clues !== null && card.clues !== undefined && (
                 <span className="rounded border border-emerald-400/50 bg-[#0a3022]/80 px-2 py-0.5 text-emerald-100">
                   Clues {card.clues}{card.clues_fixed ? "" : "×inv"}
                 </span>
@@ -160,7 +172,7 @@ export function CardInspectorModal({
                   F{card.enemy_fight} · E{card.enemy_evade ?? "-"} · {card.enemy_damage ?? 0}D/{card.enemy_horror ?? 0}H
                 </span>
               )}
-              {card.victory ? (
+              {!isLocationBack && card.victory ? (
                 <span className="rounded border border-[#e4be6a]/60 bg-[#4f3911]/85 px-2 py-0.5 font-bold text-[#ffefc8]">
                   Victory {card.victory}
                 </span>

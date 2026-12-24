@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArkhamCard } from "@/engine/types";
 import { FACTION_THEME } from "./ArkhamSymbols";
 
@@ -11,12 +12,87 @@ export function getCardImageUrl(card: ArkhamCard, useBack = false): string | nul
   return `https://arkhamdb.com${src}`;
 }
 
+export function CardHoverZoomPortal({
+  card,
+  useBack = false,
+  landscape,
+  rect,
+}: {
+  card: ArkhamCard;
+  useBack?: boolean;
+  landscape?: boolean;
+  rect: DOMRect | null;
+}) {
+  if (!rect || typeof document === "undefined") return null;
+  const isLandscape =
+    landscape ??
+    (card.type_code === "investigator" ||
+      card.type_code === "agenda" ||
+      card.type_code === "act" ||
+      card.type_code === "scenario");
+  const url = getCardImageUrl(card, useBack);
+  const theme = FACTION_THEME[card.faction_code] || FACTION_THEME.neutral;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const margin = 12;
+  const targetW = isLandscape
+    ? Math.min(340, Math.max(275, Math.round(rect.width * 1.35)), vw - margin * 2)
+    : Math.min(260, Math.max(215, Math.round(rect.width * 1.4)), vw - margin * 2);
+  const targetH = isLandscape
+    ? Math.round(targetW * (300 / 418))
+    : Math.round(targetW * (418 / 300));
+
+  const rawCx = rect.left + rect.width / 2;
+  const rawCy = rect.top + rect.height / 2;
+  const cx = Math.min(vw - margin - targetW / 2, Math.max(margin + targetW / 2, rawCx));
+  const cy = Math.min(vh - margin - targetH / 2, Math.max(margin + targetH / 2, rawCy));
+
+  return createPortal(
+    <div
+      style={{
+        left: cx,
+        top: cy,
+        width: targetW,
+        height: targetH,
+      }}
+      data-testid="card-hover-zoom"
+      className="card-hover-zoom pointer-events-none fixed z-[60] overflow-hidden rounded-xl border-2 border-[#e4be6a]/90 bg-[#120e0a] shadow-[0_20px_50px_rgba(0,0,0,0.92)]"
+    >
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={url}
+          alt={card.name}
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div
+          className="flex h-full w-full flex-col justify-between p-4 text-left"
+          style={{
+            background: `linear-gradient(160deg, ${theme.badgeBg} 0%, #0e0b09 75%)`,
+          }}
+        >
+          <span className="font-display text-xs font-bold uppercase tracking-wider text-[#d6b66f]">
+            {card.type_name}
+          </span>
+          <span className="font-arkham text-xl leading-tight text-[#f4e4c1]">{card.name}</span>
+          <span className="text-xs italic text-[#bcae92]">{card.traits}</span>
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+}
+
 export function CardThumbnail({
   card,
   useBack = false,
   landscape,
   exhausted = false,
   dimmed = false,
+  enableHoverPreview = true,
   className = "",
   style,
   onClick,
@@ -30,6 +106,7 @@ export function CardThumbnail({
   landscape?: boolean;
   exhausted?: boolean;
   dimmed?: boolean;
+  enableHoverPreview?: boolean;
   className?: string;
   style?: React.CSSProperties;
   onClick?: () => void;
@@ -39,6 +116,7 @@ export function CardThumbnail({
   bottomOverlay?: React.ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
   const url = getCardImageUrl(card, useBack);
   const isLandscape =
     landscape ??
@@ -47,6 +125,25 @@ export function CardThumbnail({
       card.type_code === "act" ||
       card.type_code === "scenario");
   const theme = FACTION_THEME[card.faction_code] || FACTION_THEME.neutral;
+
+  useEffect(() => {
+    if (!hoverRect) return;
+    const clear = () => setHoverRect(null);
+    window.addEventListener("scroll", clear, true);
+    return () => window.removeEventListener("scroll", clear, true);
+  }, [hoverRect]);
+
+  const handleEnter = (e: React.MouseEvent<HTMLElement>) => {
+    if (!enableHoverPreview) return;
+    if (typeof window !== "undefined" && window.matchMedia && !window.matchMedia("(hover: hover)").matches) {
+      return;
+    }
+    setHoverRect(e.currentTarget.getBoundingClientRect());
+  };
+
+  const handleLeave = () => {
+    if (hoverRect) setHoverRect(null);
+  };
 
   const inner = (
     <>
@@ -96,16 +193,42 @@ export function CardThumbnail({
     exhausted ? "ring-1 ring-[#e0ba66]/70" : ""
   } ${dimmed ? "opacity-55 grayscale-[45%]" : ""} ${className}`;
 
+  const preview = enableHoverPreview && hoverRect ? (
+    <CardHoverZoomPortal card={card} useBack={useBack} landscape={isLandscape} rect={hoverRect} />
+  ) : null;
+
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} style={style} title={`Inspect ${card.name}`} className={sharedCls}>
-        {inner}
-      </button>
+      <>
+        <button
+          type="button"
+          onClick={() => {
+            setHoverRect(null);
+            onClick();
+          }}
+          onMouseEnter={handleEnter}
+          onMouseLeave={handleLeave}
+          style={style}
+          title={`Inspect ${card.name}`}
+          className={sharedCls}
+        >
+          {inner}
+        </button>
+        {preview}
+      </>
     );
   }
   return (
-    <div style={style} className={sharedCls}>
-      {inner}
-    </div>
+    <>
+      <div
+        onMouseEnter={handleEnter}
+        onMouseLeave={handleLeave}
+        style={style}
+        className={sharedCls}
+      >
+        {inner}
+      </div>
+      {preview}
+    </>
   );
 }

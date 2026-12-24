@@ -30,6 +30,7 @@ import {
   moveEnemyOneStep,
   placeDoomOnAgenda,
   queueDamageAssignment,
+  recordPhaseTransition,
   spendGroupClues,
   spawnEnemyFromCard,
   startSkillTest,
@@ -39,6 +40,7 @@ import { buildResolutionPrompt } from "./campaign";
 
 export function beginMythosPhase(state: GameState): void {
   state.phase = "mythos";
+  state.scenario.mythosDrawnCards = [];
   clearExpiredEffects(state, "phase");
 
   // Rules: Skip Mythos phase during Round 1!
@@ -48,6 +50,7 @@ export function beginMythosPhase(state: GameState): void {
     return;
   }
 
+  recordPhaseTransition(state, "mythos", "Mythos Phase", "Place 1 doom on the agenda & draw encounter cards");
   addLog(state, "phase", `=== Round ${state.round}: MYTHOS PHASE ===`);
   // Step 1.1: Place 1 doom on current agenda & check threshold
   placeDoomOnAgenda(state, 1, false);
@@ -97,11 +100,42 @@ export function runMythosDrawNext(state: GameState, invOrder: string[], index: n
     runMythosDrawNext(state, invOrder, index + 1);
     return;
   }
-  resolveEncounterDraw(state, inv, enc, cont);
-  // If no prompt was opened, automatically advance to next draw!
-  if (!state.pendingPrompt && !state.gameOver && state.phase === "mythos") {
-    runMythosDrawNext(state, invOrder, index + 1);
-  }
+  presentEncounterDraw(state, inv, enc, cont);
+}
+
+export function presentEncounterDraw(
+  state: GameState,
+  inv: InvestigatorState,
+  enc: CardInstance,
+  continuation: Continuation
+): void {
+  if (!state.scenario.mythosDrawnCards) state.scenario.mythosDrawnCards = [];
+  state.scenario.mythosDrawnCards.push({
+    round: state.round,
+    investigatorId: inv.id,
+    investigatorName: inv.name,
+    card: enc.card,
+  });
+  addLog(state, "mythos", `${inv.name} draws encounter card: ${enc.card.name} (${enc.card.type_name}).`, inv.id);
+
+  const traitsLine = enc.card.traits ? enc.card.traits : enc.card.type_name;
+  const cleanText = (enc.card.text || "Resolve this encounter card.").replace(/<[^>]+>/g, "").trim();
+  state.pendingPrompt = {
+    type: "story",
+    id: allocUid(state, "mdr"),
+    title: enc.card.name,
+    subtitle: `Encounter Card Drawn by ${inv.name} · ${enc.card.type_name}`,
+    body: [traitsLine, cleanText || "Resolve this encounter card."],
+    buttonLabel: "Resolve Encounter Card",
+    kind: "mythos_draw",
+    card: enc.card,
+    continuation: {
+      type: "resolve_encounter_draw",
+      invId: inv.id,
+      cardInst: enc,
+      nextContinuation: continuation,
+    },
+  };
 }
 
 export function resolveEncounterDraw(
@@ -110,8 +144,6 @@ export function resolveEncounterDraw(
   enc: CardInstance,
   continuation: Continuation
 ): void {
-  addLog(state, "mythos", `${inv.name} draws encounter card: ${enc.card.name} (${enc.card.type_name}).`, inv.id);
-
   if (enc.card.type_code === "enemy") {
     // Check Disc of Itzamna (01041): non-Elite spawns at your location -> discard Disc to discard enemy
     const isElite = hasTrait(enc.card.traits, "Elite");
@@ -215,6 +247,7 @@ export function resolveTreacheryRevelation(
           investigatorId: inv.id,
           title: "Hunting Shadow (Peril)",
           body: "You must either spend 1 clue or take 2 damage.",
+          card: enc.card,
           options: [
             { id: "spend_clue", label: "Spend 1 clue" },
             { id: "take_damage", label: "Take 2 damage" },
@@ -246,7 +279,7 @@ export function resolveTreacheryRevelation(
         addLog(state, "mythos", `False Lead: ${inv.name} has 0 clues — SURGE!`, inv.id);
         const surgeCard = drawEncounterCard(state);
         if (surgeCard) {
-          resolveEncounterDraw(state, inv, surgeCard, continuation);
+          presentEncounterDraw(state, inv, surgeCard, continuation);
         }
         return;
       }
@@ -468,6 +501,7 @@ export function resolveTreacheryRevelation(
         investigatorId: inv.id,
         title: "Offer of Power (Peril)",
         body: "Choose one:",
+        card: enc.card,
         options: [
           { id: "accept", label: "Draw 2 cards and place 2 doom on the current agenda (can advance!)" },
           { id: "refuse", label: "Take 2 horror" },
@@ -488,6 +522,7 @@ export function resolveTreacheryRevelation(
 export function beginInvestigationPhase(state: GameState): void {
   state.phase = "investigation";
   clearExpiredEffects(state, "phase");
+  recordPhaseTransition(state, "investigation", "Investigation Phase", "Investigators take turns (3 actions each)");
   for (const inv of state.investigators) {
     if (inv.eliminated) continue;
     let baseActions = 3;
@@ -606,6 +641,7 @@ function advanceToNextInvestigatorOrEnemyPhase(state: GameState): void {
 export function beginEnemyPhase(state: GameState): void {
   state.phase = "enemy";
   clearExpiredEffects(state, "phase");
+  recordPhaseTransition(state, "enemy", "Enemy Phase", "Hunters move & engaged enemies attack");
   addLog(state, "phase", `=== Round ${state.round}: ENEMY PHASE ===`);
 
   // Step 3.1: Hunter enemies move 1 step toward nearest investigator (Prey tie-break)
@@ -815,6 +851,7 @@ export function finishEnemyPhase(state: GameState): void {
 export function beginUpkeepPhase(state: GameState): void {
   state.phase = "upkeep";
   clearExpiredEffects(state, "phase");
+  recordPhaseTransition(state, "upkeep", "Upkeep Phase", "Ready cards, draw 1 card & gain 1 resource");
   addLog(state, "phase", `=== Round ${state.round}: UPKEEP PHASE ===`);
 
   // Step 4.1: Ready all exhausted cards
@@ -996,6 +1033,14 @@ export function resumeContinuation(state: GameState, cont?: Continuation): void 
     case "mythos_draw_next":
       runMythosDrawNext(state, cont.invOrder, cont.index);
       break;
+    case "resolve_encounter_draw": {
+      const targetInv = getInvestigator(state, cont.invId);
+      resolveEncounterDraw(state, targetInv, cont.cardInst, cont.nextContinuation);
+      if (!state.pendingPrompt && !state.gameOver && state.phase === "mythos") {
+        resumeContinuation(state, cont.nextContinuation);
+      }
+      break;
+    }
     case "enemy_attacks_next":
       runEnemyAttacksQueue(state, cont.queue);
       break;

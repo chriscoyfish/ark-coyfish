@@ -304,20 +304,32 @@ export function InvestigatorPanel({
                 return (
                   <div
                     key={e.uid}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/45 bg-[#1b0a0d] px-2.5 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-400/45 bg-[#1b0a0d] px-2.5 py-2"
                   >
-                    <button
-                      onClick={() => onInspect(e.card)}
-                      className="flex items-center gap-1.5 text-left text-xs font-bold text-rose-100 hover:text-[#e4be6a]"
-                    >
-                      <SkullTokenSvg className="h-3.5 w-3.5 text-rose-300" />
-                      <span className="font-arkham">{e.card.name}</span>
-                      <span className="font-mono text-[10px] font-normal text-rose-200/85">
-                        (F:{getEnemyFight(state, e)} E:{getEnemyEvade(state, e)} HP:{e.damage}/{getEnemyMaxHealth(state, e)})
-                      </span>
-                      {e.doom > 0 && <span className="rounded bg-rose-900 px-1 font-mono text-[10px]">☠{e.doom}</span>}
-                      {e.exhausted && <span className="rounded bg-stone-700 px-1 font-mono text-[10px]">Exh</span>}
-                    </button>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <CardThumbnail
+                        card={e.card}
+                        exhausted={e.exhausted}
+                        onClick={() => onInspect(e.card)}
+                        className="w-14 shrink-0 sm:w-16"
+                      />
+                      <button
+                        onClick={() => onInspect(e.card)}
+                        className="flex min-w-0 flex-col items-start gap-0.5 text-left text-xs font-bold text-rose-100 hover:text-[#e4be6a]"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <SkullTokenSvg className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                          <span className="font-arkham text-sm">{e.card.name}</span>
+                        </span>
+                        <span className="font-mono text-[10px] font-normal text-rose-200/85">
+                          F:{getEnemyFight(state, e)} · E:{getEnemyEvade(state, e)} · HP:{e.damage}/{getEnemyMaxHealth(state, e)}
+                        </span>
+                        <span className="flex gap-1">
+                          {e.doom > 0 && <span className="rounded bg-rose-900 px-1 font-mono text-[10px]">☠{e.doom}</span>}
+                          {e.exhausted && <span className="rounded bg-stone-700 px-1 font-mono text-[10px]">Exh</span>}
+                        </span>
+                      </button>
+                    </div>
                     <div className="flex flex-wrap gap-1">
                       {canAct && (
                         <>
@@ -372,17 +384,26 @@ export function InvestigatorPanel({
                 return (
                   <div
                     key={tr.uid}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-purple-400/45 bg-[#20102a] px-2.5 py-1.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-purple-400/45 bg-[#20102a] px-2.5 py-2 text-xs"
                   >
-                    <button
-                      onClick={() => onInspect(tr.card)}
-                      className="font-arkham text-purple-100 hover:text-[#e4be6a]"
-                    >
-                      {tr.card.name}
-                      {tr.clues > 0 && <span className="ml-1.5 font-mono text-[10px] text-emerald-300">(Clues: {tr.clues})</span>}
-                      {tr.resources > 0 && <span className="ml-1.5 font-mono text-[10px] text-amber-300">(Res: {tr.resources}/6)</span>}
-                      {tr.horror > 0 && <span className="ml-1.5 font-mono text-[10px] text-sky-300">(Hor: {tr.horror})</span>}
-                    </button>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <CardThumbnail
+                        card={tr.card}
+                        onClick={() => onInspect(tr.card)}
+                        className="w-14 shrink-0 sm:w-16"
+                      />
+                      <button
+                        onClick={() => onInspect(tr.card)}
+                        className="flex min-w-0 flex-col items-start gap-0.5 text-left font-arkham text-sm text-purple-100 hover:text-[#e4be6a]"
+                      >
+                        <span>{tr.card.name}</span>
+                        <span className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                          {tr.clues > 0 && <span className="text-emerald-300">Clues: {tr.clues}</span>}
+                          {tr.resources > 0 && <span className="text-amber-300">Res: {tr.resources}/6</span>}
+                          {tr.horror > 0 && <span className="text-sky-300">Hor: {tr.horror}</span>}
+                        </span>
+                      </button>
+                    </div>
                     <div className="flex gap-1">
                       {isHospital && !inv.eliminated && inv.resources >= 1 && inv.hospitalDebtsUsedThisRound < 2 && (
                         <button
@@ -442,19 +463,29 @@ export function InvestigatorPanel({
                 return (
                   <div
                     key={`oth_${e.uid}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#c9a24b]/35 bg-[#181209] px-2.5 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-[#c9a24b]/35 bg-[#181209] px-2.5 py-2"
                   >
-                    <button
-                      onClick={() => onInspect(e.card)}
-                      className="flex items-center gap-1.5 text-left text-xs font-bold text-[#f6e7c4] hover:text-[#e4be6a]"
-                    >
-                      <SkullTokenSvg className="h-3.5 w-3.5 text-[#d9af52]" />
-                      <span className="font-arkham">{e.card.name}</span>
-                      <span className="font-mono text-[10px] font-normal text-[#cbb995]">
-                        (F:{getEnemyFight(state, e)} HP:{e.damage}/{getEnemyMaxHealth(state, e)})
-                        {engagedAlly ? ` · w/ ${engagedAlly.name.split(" ")[0]}` : " · Unengaged"}
-                      </span>
-                    </button>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <CardThumbnail
+                        card={e.card}
+                        exhausted={e.exhausted}
+                        onClick={() => onInspect(e.card)}
+                        className="w-14 shrink-0 sm:w-16"
+                      />
+                      <button
+                        onClick={() => onInspect(e.card)}
+                        className="flex min-w-0 flex-col items-start gap-0.5 text-left text-xs font-bold text-[#f6e7c4] hover:text-[#e4be6a]"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <SkullTokenSvg className="h-3.5 w-3.5 shrink-0 text-[#d9af52]" />
+                          <span className="font-arkham text-sm">{e.card.name}</span>
+                        </span>
+                        <span className="font-mono text-[10px] font-normal text-[#cbb995]">
+                          F:{getEnemyFight(state, e)} · HP:{e.damage}/{getEnemyMaxHealth(state, e)}
+                          {engagedAlly ? ` · w/ ${engagedAlly.name.split(" ")[0]}` : " · Unengaged"}
+                        </span>
+                      </button>
+                    </div>
                     {canAct && (
                       <div className="flex flex-wrap gap-1">
                         <button
@@ -538,24 +569,48 @@ export function InvestigatorPanel({
             </div>
           </div>
 
-          {inv.assets.length === 0 ? (
-            <div className="py-2 text-center text-xs italic text-[#8a7c64]">No assets in play.</div>
-          ) : (
-            <div className="flex flex-wrap items-start gap-3">
-              {inv.assets.map((a) => (
-                <AssetCardChip
-                  key={a.uid}
-                  state={state}
-                  inv={inv}
-                  asset={a}
-                  canAct={canAct}
-                  enemiesHere={enemiesHere}
-                  dispatch={dispatch}
-                  onInspect={onInspect}
-                />
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap items-start gap-2">
+            {inv.assets.map((a) => (
+              <AssetCardChip
+                key={a.uid}
+                state={state}
+                inv={inv}
+                asset={a}
+                canAct={canAct}
+                enemiesHere={enemiesHere}
+                dispatch={dispatch}
+                onInspect={onInspect}
+              />
+            ))}
+            {[
+              { key: "hand", label: "Hand", icon: "/slots/hand.svg", count: Math.max(0, limits.Hand - usage.Hand) },
+              { key: "tome", label: "Tome", icon: "/slots/hand.svg", count: Math.max(0, limits.TomeHand - usage.TomeHand) },
+              { key: "arcane", label: "Arcane", icon: "/slots/arcane.svg", count: Math.max(0, limits.Arcane - usage.Arcane) },
+              { key: "ally", label: "Ally", icon: "/slots/ally.svg", count: Math.max(0, limits.Ally - usage.Ally) },
+              { key: "body", label: "Body", icon: "/slots/body.svg", count: Math.max(0, limits.Body - usage.Body) },
+              { key: "accessory", label: "Accessory", icon: "/slots/accessory.svg", count: Math.max(0, limits.Accessory - usage.Accessory) },
+            ].flatMap((s) =>
+              Array.from({ length: s.count }).map((_, i) => (
+                <div
+                  key={`empty_${s.key}_${i}`}
+                  data-testid={`empty-slot-${s.key}`}
+                  title={`Empty ${s.label} slot`}
+                  className="flex aspect-[300/418] w-[76px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[9px] border border-dashed border-[#c9a24b]/30 bg-black/30 select-none sm:w-[82px]"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={s.icon}
+                    alt={`${s.label} slot`}
+                    draggable={false}
+                    className="h-9 w-9 opacity-45"
+                  />
+                  <span className="font-display text-[8px] font-semibold uppercase tracking-[0.12em] text-[#a6936c]/80">
+                    {s.label}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
 
         {/* Dynamic Fanned Investigator Hand */}

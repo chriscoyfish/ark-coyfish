@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Footprints, Search, AlertTriangle, Lock, Eye, Hand } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, LocationInstance } from "@/engine/types";
 import {
@@ -12,7 +13,7 @@ import {
   getMoveTargets,
 } from "@/engine/queries";
 import { ArtDecoDivider, ClueChit, LocationSymbolBadge, SkullTokenSvg } from "./ArkhamSymbols";
-import { getCardImageUrl } from "./CardVisual";
+import { CardHoverZoomPortal, getCardImageUrl } from "./CardVisual";
 
 export function LocationMap({
   state,
@@ -21,8 +22,16 @@ export function LocationMap({
 }: {
   state: GameState;
   dispatch: (action: GameAction) => void;
-  onInspect: (card: ArkhamCard) => void;
+  onInspect: (card: ArkhamCard, opts?: { defaultBack?: boolean }) => void;
 }) {
+  const [hoveredLoc, setHoveredLoc] = useState<{ card: ArkhamCard; useBack: boolean; rect: DOMRect } | null>(null);
+
+  useEffect(() => {
+    if (!hoveredLoc) return;
+    const clear = () => setHoveredLoc(null);
+    window.addEventListener("scroll", clear, true);
+    return () => window.removeEventListener("scroll", clear, true);
+  }, [hoveredLoc]);
   const activeInv = getInvestigator(state, state.activeInvestigatorId);
   const canAct =
     state.phase === "investigation" &&
@@ -124,7 +133,19 @@ export function LocationMap({
               {/* Prominent Full-Bleed Artwork Window */}
               <button
                 type="button"
-                onClick={() => onInspect(loc.card)}
+                onClick={() => {
+                  setHoveredLoc(null);
+                  onInspect(loc.card, { defaultBack: !loc.revealed });
+                }}
+                onMouseEnter={(e) => {
+                  if (typeof window !== "undefined" && window.matchMedia && !window.matchMedia("(hover: hover)").matches) return;
+                  setHoveredLoc({
+                    card: loc.card,
+                    useBack: !loc.revealed && Boolean(loc.card.backimagesrc),
+                    rect: e.currentTarget.getBoundingClientRect(),
+                  });
+                }}
+                onMouseLeave={() => setHoveredLoc(null)}
                 title={`Inspect ${loc.card.name}`}
                 className="relative block h-[92px] w-full shrink-0 overflow-hidden bg-[#161b18] text-left focus:outline-none sm:h-[98px]"
               >
@@ -171,16 +192,18 @@ export function LocationMap({
                   )}
                 </div>
 
-                {/* Bottom Shroud & Clue Badges over edge vignette */}
-                <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center justify-between gap-1">
-                  <span
-                    className="rounded-full border border-[#c9a24b]/60 bg-black/85 px-2 py-0.5 font-mono text-[10px] font-bold text-[#f4ead2] shadow"
-                    title="Shroud"
-                  >
-                    S {shroud}{hasFog ? " (+2)" : ""}
-                  </span>
-                  <ClueChit value={loc.clues} size="sm" />
-                </div>
+                {/* Bottom Shroud & Clue Badges (revealed locations only) */}
+                {loc.revealed && (
+                  <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center justify-between gap-1">
+                    <span
+                      className="rounded-full border border-[#c9a24b]/60 bg-black/85 px-2 py-0.5 font-mono text-[10px] font-bold text-[#f4ead2] shadow"
+                      title="Shroud"
+                    >
+                      S {shroud}{hasFog ? " (+2)" : ""}
+                    </span>
+                    <ClueChit value={loc.clues} size="sm" />
+                  </div>
+                )}
               </button>
 
               {/* Clean Dark Info & Actions Strip */}
@@ -188,7 +211,7 @@ export function LocationMap({
                 <div>
                   <button
                     type="button"
-                    onClick={() => onInspect(loc.card)}
+                    onClick={() => onInspect(loc.card, { defaultBack: !loc.revealed })}
                     className="block max-w-full truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
                   >
                     {loc.revealed ? loc.card.name : state.scenario.id === "tentacles" ? "Arkham Woods" : loc.card.name}
@@ -276,7 +299,7 @@ export function LocationMap({
                   )}
                   {!isHere && !isReachable && (
                     <button
-                      onClick={() => onInspect(loc.card)}
+                      onClick={() => onInspect(loc.card, { defaultBack: !loc.revealed })}
                       className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-display text-[9px] uppercase tracking-wider text-[#bcae92] hover:bg-white/10"
                     >
                       <Eye className="h-2.5 w-2.5" /> Inspect
@@ -306,6 +329,14 @@ export function LocationMap({
           );
         })}
       </div>
+      {hoveredLoc && (
+        <CardHoverZoomPortal
+          card={hoveredLoc.card}
+          useBack={hoveredLoc.useBack}
+          landscape={false}
+          rect={hoveredLoc.rect}
+        />
+      )}
     </div>
   );
 }

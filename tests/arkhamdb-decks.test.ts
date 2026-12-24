@@ -4,7 +4,7 @@ import { createInitialCampaignState } from "@/engine/campaign";
 import { gameReducer } from "@/engine/reducer";
 import { GameState } from "@/engine/types";
 
-function driveAutomatedPlay(state: GameState, maxSteps = 250): GameState {
+function driveAutomatedPlay(state: GameState, maxSteps = 400): GameState {
   let s = state;
   let steps = 0;
 

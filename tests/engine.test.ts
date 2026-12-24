@@ -31,6 +31,7 @@ import {
   eliminateInvestigator,
   advanceAct,
   advanceAgenda,
+  moveInvestigatorToLocation,
   startSkillTest,
   recalcSkillTest,
   enterFailReactionOrResolve,
@@ -577,5 +578,48 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     expect(sAfterAmulet.investigators[1].resources).toBe(resBefore + 3);
     expect(sAfterAmulet.investigators[1].deck.length).toBe(deckLenBefore + 1);
     expect(sAfterAmulet.investigators[1].deck.at(-1)?.uid).toBe("ec_disc"); // Bottom of deck!
+  });
+
+  it("records phase transitions, reveals Mythos encounter draws before resolving, and logs mythosDrawnCards", () => {
+    const s = advanceThroughSetup(makeStandardRolandWendy("torch", 555));
+    expect(s.phaseEvents.map((e) => e.phase)).toEqual(["investigation"]);
+    s.round = 2;
+    beginMythosPhase(s);
+    expect(s.phaseEvents.map((e) => e.phase)).toEqual(["investigation", "mythos"]);
+    expect(s.pendingPrompt?.type).toBe("story");
+    if (s.pendingPrompt?.type === "story") {
+      expect(s.pendingPrompt.kind).toBe("mythos_draw");
+      expect(s.pendingPrompt.card).toBeDefined();
+      expect(s.scenario.mythosDrawnCards.length).toBe(1);
+      expect(s.scenario.mythosDrawnCards[0].card.code).toBe(s.pendingPrompt.card!.code);
+    }
+  });
+
+  it("attaches Attic location sourceCard onto damage/horror assignment when investigator has sanity soak", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 777));
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    s.investigators[0].clues = 4;
+    s = gameReducer(s, { type: "ACTION_ADVANCE_ACT", investigatorId: "inv1" });
+    s = gameReducer(s, { type: "DISMISS_STORY" });
+    // Give Roland a sanity-soaking ally (Beat Cop has health 2, Holy Rosary 01059 has sanity 2)
+    s.investigators[0].assets.push({
+      uid: "hr_1",
+      card: getCoreCard("01059"),
+      ownerId: "inv1",
+      controllerId: "inv1",
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      resources: 0,
+      uses: 0,
+      attachedByUids: [],
+    });
+    moveInvestigatorToLocation(s, s.investigators[0], "01113");
+    expect(s.pendingPrompt?.type).toBe("assign_damage_horror");
+    if (s.pendingPrompt?.type === "assign_damage_horror") {
+      expect(s.pendingPrompt.assignment.sourceCard?.canonicalCode).toBe("01113");
+    }
   });
 });

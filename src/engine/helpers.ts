@@ -5,6 +5,7 @@ import {
   GameState,
   InvestigatorState,
   LocationInstance,
+  PhaseId,
   SkillTestActionContext,
   SkillTestState,
   SkillType,
@@ -43,6 +44,23 @@ import { getCoreCard } from "@/data/notzData";
 
 export function cloneState(state: GameState): GameState {
   return structuredClone(state);
+}
+
+export function recordPhaseTransition(
+  state: GameState,
+  phase: PhaseId,
+  title: string,
+  subtitle: string
+): void {
+  if (!state.phaseEvents) state.phaseEvents = [];
+  if (!state.nextPhaseEventId) state.nextPhaseEventId = 1;
+  state.phaseEvents.push({
+    id: state.nextPhaseEventId++,
+    round: state.round,
+    phase,
+    title,
+    subtitle,
+  });
 }
 
 export function drawPlayerCard(
@@ -665,6 +683,7 @@ export function queueDamageAssignment(
     directDamage: number;
     directHorror: number;
     sourceName: string;
+    sourceCard?: GameState["locations"][number]["card"];
     sourceEnemyUid?: string;
     sourceEnemyName?: string;
     isEnemyAttack: boolean;
@@ -1443,6 +1462,7 @@ export function moveInvestigatorToLocation(
           directDamage: 0,
           directHorror: 0,
           sourceName: "Young Deep One",
+          sourceCard: e.card,
           isEnemyAttack: false,
         });
       }
@@ -1461,6 +1481,7 @@ export function moveInvestigatorToLocation(
       directDamage: 0,
       directHorror: 0,
       sourceName: "Attic",
+      sourceCard: targetLoc.card,
       isEnemyAttack: false,
     });
   } else if (code === "01114") {
@@ -1473,6 +1494,7 @@ export function moveInvestigatorToLocation(
       directDamage: 0,
       directHorror: 0,
       sourceName: "Cellar",
+      sourceCard: targetLoc.card,
       isEnemyAttack: false,
     });
   } else if (code === "01133") {

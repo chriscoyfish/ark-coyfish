@@ -92,6 +92,11 @@ async function main() {
     await page.waitForSelector('[data-testid="mulligan-modal"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
 
+    // Round 1 Investigation Phase transition banner appears & can be dismissed
+    await page.waitForSelector('[data-testid="phase-transition-modal"]');
+    await page.screenshot({ path: path.join(SHOT_DIR, "01c2-phase-transition.png") });
+    await page.click('[data-testid="phase-transition-modal"]');
+
     // Choose turn order -> peek board behind modal -> pick Roland
     await page.waitForSelector('[data-testid="choose-turn-modal"]');
     await page.click('[data-testid="toggle-peek-board-btn"]');
@@ -102,8 +107,25 @@ async function main() {
     await page.click('[data-testid="pick-turn-inv1"]');
     await page.waitForSelector('[data-testid="location-01111"]');
     await waitForImages();
+
+    // Verify empty investigator slot placeholders render (2 Hand, 2 Arcane, 1 Ally, 1 Body, 1 Accessory)
+    const emptyHandSlots = await page.locator('[data-testid="inv-panel-inv1"] [data-testid="empty-slot-hand"]').count();
+    if (emptyHandSlots !== 2) {
+      throw new Error(`Expected 2 empty Hand slot placeholders for Roland, got: ${emptyHandSlots}`);
+    }
+
     await page.screenshot({ path: path.join(SHOT_DIR, "02-gathering-tabletop.png"), fullPage: true });
     console.log("[E2E] Entered The Gathering tabletop.");
+
+    // 2b. Verify card hover zoom overlay portal
+    const firstCard = page.locator('[data-testid="inv-panel-inv1"] .card-frame').first();
+    await firstCard.hover();
+    await page.waitForSelector('[data-testid="card-hover-zoom"]', { timeout: 5000 });
+    await page.waitForTimeout(180);
+    await page.screenshot({ path: path.join(SHOT_DIR, "02b-hover-zoom.png") });
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(150);
+    console.log("[E2E] Verified hover zoom overlay portal.");
 
     // 3. Take an Investigate action & reveal chaos token
     await page.click('button:has-text("Investigate")');
@@ -131,9 +153,47 @@ async function main() {
     await page.waitForSelector('[data-testid="round-badge"]');
     console.log("[E2E] Verified localStorage save & Resume Campaign.");
 
-    // 5. End turns through Enemy + Upkeep into Round 2 Mythos!
-    for (let i = 0; i < 6; i++) {
-      if (await page.locator('[data-testid="inv1-end-turn"]').isEnabled({ timeout: 500 }).catch(() => false)) {
+    // 5. Verify Act Ready dialog via Tabletop Assist (+Clue)
+    await page.click('button:has-text("Assist")');
+    const cluePlusBtn = page
+      .locator('[data-testid="inv-panel-inv1"] span:text-is("Clue")')
+      .locator('..')
+      .locator('button')
+      .nth(1);
+    for (let i = 0; i < 4; i++) {
+      if (await page.locator('[data-testid="act-ready-modal"]').isVisible().catch(() => false)) break;
+      await cluePlusBtn.click();
+      await page.waitForTimeout(80);
+    }
+    await page.waitForSelector('[data-testid="act-ready-modal"]', { timeout: 5000 });
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "02d-act-ready-modal.png") });
+    await page.click('[data-testid="act-ready-dismiss-btn"]');
+    console.log("[E2E] Verified Act Ready to Advance dialog.");
+
+    // 5b. End turns through Enemy + Upkeep into Round 2 Mythos and capture encounter draw reveal!
+    const clearPhase = async () => {
+      for (let k = 0; k < 5; k++) {
+        if (await page.locator('[data-testid="phase-transition-modal"]').isVisible().catch(() => false)) {
+          await page.click('[data-testid="phase-transition-modal"]').catch(() => {});
+          await page.waitForTimeout(120);
+        } else {
+          break;
+        }
+      }
+    };
+    for (let i = 0; i < 12; i++) {
+      await clearPhase();
+      if (await page.locator('[data-testid="story-modal"]').isVisible().catch(() => false)) {
+        const heading = await page.locator('[data-testid="story-modal"]').innerText();
+        if (heading.includes("Encounter Card Drawn")) {
+          await waitForImages();
+          await page.screenshot({ path: path.join(SHOT_DIR, "02c-mythos-encounter-draw.png") });
+          console.log("[E2E] Verified Round 2 Mythos encounter draw modal.");
+          break;
+        }
+        await page.click('[data-testid="story-dismiss-btn"]');
+      } else if (await page.locator('[data-testid="inv1-end-turn"]').isEnabled({ timeout: 500 }).catch(() => false)) {
         await page.click('[data-testid="inv1-end-turn"]');
       } else if (await page.locator('[data-testid="inv2-end-turn"]').isEnabled({ timeout: 500 }).catch(() => false)) {
         await page.click('[data-testid="inv2-end-turn"]');
@@ -160,11 +220,30 @@ async function main() {
     await page.click('[data-testid="story-dismiss-btn"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="pick-turn-inv1"]');
     await page.click('[data-testid="pick-turn-inv1"]');
     await page.waitForSelector('[data-testid="location-01125"]'); // Rivertown
     await waitForImages();
+
+    // Unrevealed Northside must NOT show shroud badge and must default to back side in inspector!
+    const northsideText = await page.locator('[data-testid="location-01134"]').innerText();
+    if (/\bS\s+\d/.test(northsideText)) {
+      throw new Error(`Unrevealed Northside should hide shroud badge, got: ${northsideText}`);
+    }
+    await page.locator('[data-testid="location-01134"] button').first().click();
+    await page.waitForSelector('[data-testid="card-inspector-img"]');
+    const imgSrc = await page.locator('[data-testid="card-inspector-img"]').getAttribute("src");
+    if (!imgSrc || !imgSrc.includes("01134b.png")) {
+      throw new Error(`Expected unrevealed Northside inspector to default to 01134b.png, got: ${imgSrc}`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "04b-unrevealed-location-back.png") });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+
     await page.screenshot({ path: path.join(SHOT_DIR, "04-midnight-masks-map.png"), fullPage: true });
-    console.log("[E2E] Verified Scenario II: The Midnight Masks map with Agnes & Rex.");
+    console.log("[E2E] Verified Scenario II: The Midnight Masks map + unrevealed location back default.");
 
     // 7. Verify Scenario III (The Devourer Below) Main Path + 4 Arkham Woods + Elder Thing
     await page.evaluate(() => localStorage.clear());
@@ -178,6 +257,8 @@ async function main() {
     await page.click('[data-testid="story-dismiss-btn"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
     await page.click('[data-testid="mulligan-submit-btn"]');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="pick-turn-inv1"]');
     await page.click('[data-testid="pick-turn-inv1"]');
     await page.waitForSelector('[data-testid="location-01149"]'); // Main Path
     const bagText = await page.locator('button:has-text("Bag (")').innerText();
