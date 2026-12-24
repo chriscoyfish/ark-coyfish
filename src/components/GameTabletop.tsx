@@ -12,7 +12,7 @@ import { InvestigatorPanel } from "./InvestigatorPanel";
 import { GameLog } from "./GameLog";
 import { PromptOverlay } from "./PromptModals";
 import { CardInspectorModal } from "./CardInspectorModal";
-import { CardThumbnail } from "./CardVisual";
+import { CardThumbnail, getCardImageUrl, prefetchCardImages } from "./CardVisual";
 import { CampaignLogModal, ChaosBagModal, RulesModal } from "./ReferenceModals";
 import { ArtDecoCorner, ClueChit, SkullTokenSvg, toRoman } from "./ArkhamSymbols";
 
@@ -58,6 +58,24 @@ export function GameTabletop({
     }, 2400);
     return () => clearTimeout(timer);
   }, [activePhaseBanner]);
+
+  useEffect(() => {
+    const urls: Array<string | null> = [];
+    for (const loc of state.locations) {
+      urls.push(getCardImageUrl(loc.card, loc.revealed));
+    }
+    for (const ag of state.scenario.agendaDeck.slice(0, state.scenario.agendaIndex + 1)) {
+      urls.push(getCardImageUrl(ag, true));
+    }
+    for (const ac of state.scenario.actDeck.slice(0, state.scenario.actIndex + 1)) {
+      urls.push(getCardImageUrl(ac, true));
+    }
+    urls.push(getCardImageUrl(state.scenario.referenceCard, false));
+    for (const sc of state.scenario.setAsideCards) {
+      urls.push(getCardImageUrl(sc.card, false));
+    }
+    prefetchCardImages(urls);
+  }, [state.locations, state.scenario.agendaDeck, state.scenario.agendaIndex, state.scenario.actDeck, state.scenario.actIndex, state.scenario.referenceCard, state.scenario.setAsideCards]);
 
   const currentAct = getCurrentAct(state);
   const actCheck = canAdvanceAct(state);

@@ -123,6 +123,19 @@ export function CardInspectorModal({
               <span className="rounded border border-white/15 bg-black/45 px-2 py-0.5 font-display text-[11px] uppercase tracking-wider text-[#dcd0b8]">
                 {card.type_name}
               </span>
+              {(card.type_code === "agenda" || card.type_code === "act") && card.stage != null && (
+                <span
+                  data-testid="card-inspector-stage-badge"
+                  className={`rounded border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                    card.type_code === "agenda"
+                      ? "border-rose-400/50 bg-[#3a1118]/85 text-rose-200"
+                      : "border-emerald-400/50 bg-[#0d2d22]/85 text-emerald-200"
+                  }`}
+                >
+                  {card.type_code === "agenda" ? "Agenda" : "Act"} {card.stage}
+                  {showBack ? "b" : "a"}
+                </span>
+              )}
               {card.cost !== null && card.cost !== undefined && (
                 <span className="rounded border border-[#c9a24b]/40 bg-[#c9a24b]/15 px-2 py-0.5 font-mono text-[#f0d084]">
                   Cost {card.cost}

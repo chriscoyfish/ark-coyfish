@@ -10,7 +10,6 @@ import {
   ArtDecoDivider,
   ChaosTokenBadge,
   CombatGlyph,
-  ElderSignSvg,
   FACTION_THEME,
   HealthChit,
   IntellectGlyph,
@@ -94,9 +93,12 @@ export function CampaignSetup({
       <header className="relative border-b border-[#c9a24b]/30 bg-[#0b0907]/95">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#c9a24b]/65 bg-gradient-to-b from-[#2b2113] to-[#110d08] shadow-lg shadow-black/70">
-              <ElderSignSvg className="h-6 w-6 text-[#e8c675]" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/app-icon.svg"
+              alt="Arkham Online"
+              className="h-11 w-11 shrink-0 rounded-xl shadow-[0_0_18px_rgba(16,185,129,0.3)]"
+            />
             <div>
               <h1 className="font-arkham text-2xl leading-none text-[#f6e7c4] sm:text-3xl">
                 Arkham<span className="text-[#d9af52]">Online</span>

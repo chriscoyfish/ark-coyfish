@@ -38,6 +38,25 @@ async function main() {
     console.log(`[E2E] Visiting ${BASE_URL} ...`);
     await page.goto(BASE_URL, { waitUntil: "networkidle", timeout: 30000 });
     await page.waitForSelector('[data-testid="deck-input-1"]');
+    await page.screenshot({ path: path.join(SHOT_DIR, "00-setup-masthead.png") });
+
+    // Verify app icons & immutable card image caching proxy headers
+    const iconChecks = await page.evaluate(async () => {
+      const paths = ["/icon.svg", "/favicon.ico", "/app-icon.svg", "/api/card-image/bundles/cards/01117.png"];
+      const out = {};
+      for (const p of paths) {
+        const res = await fetch(p);
+        out[p] = { status: res.status, cc: res.headers.get("cache-control") || "" };
+      }
+      return out;
+    });
+    for (const [p, info] of Object.entries(iconChecks)) {
+      if (info.status !== 200) throw new Error(`Expected HTTP 200 for ${p}, got ${info.status}`);
+    }
+    if (!iconChecks["/api/card-image/bundles/cards/01117.png"].cc.includes("immutable")) {
+      throw new Error(`Expected immutable Cache-Control on card-image proxy, got: ${JSON.stringify(iconChecks)}`);
+    }
+    console.log("[E2E] Verified app icons and card-image immutable caching proxy.");
 
     const waitForImages = async () => {
       await page.evaluate(async () => {
@@ -448,6 +467,136 @@ async function main() {
     }
     await page.screenshot({ path: path.join(SHOT_DIR, "07-skill-test-encounter-card.png") });
     console.log("[E2E] Verified Rotting Remains (01163) artwork and rules text on skill test dialog.");
+
+    // 9. Verify Previous Agenda/Acts buttons, Lita Chantler in Parlor, and equal-sized empty asset slots
+    const litaCard = byCode["01117"];
+    const beatCopCard = byCode["01018"];
+    const gatheringAgendaDeck = [byCode["01105"], byCode["01106"], byCode["01107"]];
+    const gatheringActDeck = [byCode["01108"], byCode["01109"], byCode["01110"]];
+    const gatheringSave = JSON.parse(rawSave);
+    gatheringSave.phase = "investigation";
+    gatheringSave.phaseEvents = [];
+    gatheringSave.promptQueue = [];
+    gatheringSave.pendingPrompt = null;
+    gatheringSave.activeInvestigatorId = "inv1";
+    gatheringSave.scenario.id = "torch";
+    gatheringSave.scenario.header = "Part I";
+    gatheringSave.scenario.name = "The Gathering";
+    gatheringSave.scenario.agendaDeck = gatheringAgendaDeck;
+    gatheringSave.scenario.agendaIndex = 1; // Agenda 2a active -> Agenda 1 previous
+    gatheringSave.scenario.actDeck = gatheringActDeck;
+    gatheringSave.scenario.actIndex = 2; // Act 3a active -> Act 1 & Act 2 previous
+    gatheringSave.scenario.setAsideCards = [];
+    gatheringSave.enemies = [];
+    gatheringSave.locations = [
+      { id: "01112", card: byCode["01112"], revealed: true, clues: 0, doom: 0, shroudModifier: 0, gridRow: 1, gridCol: 1, attachments: [], usedThisGame: false, usedThisTurn: false, usedByInvIds: [] },
+      { id: "01113", card: byCode["01113"], revealed: false, clues: 2, doom: 0, shroudModifier: 0, gridRow: 0, gridCol: 1, attachments: [], usedThisGame: false, usedThisTurn: false, usedByInvIds: [] },
+      { id: "01114", card: byCode["01114"], revealed: false, clues: 2, doom: 0, shroudModifier: 0, gridRow: 2, gridCol: 1, attachments: [], usedThisGame: false, usedThisTurn: false, usedByInvIds: [] },
+      {
+        id: "01115",
+        card: byCode["01115"],
+        revealed: true,
+        clues: 0,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 1,
+        gridCol: 2,
+        attachments: [
+          {
+            uid: "e2e_lita",
+            card: litaCard,
+            ownerId: "scenario",
+            controllerId: "scenario",
+            attachedTo: "01115",
+            exhausted: false,
+            damage: 0,
+            horror: 0,
+            doom: 0,
+            clues: 0,
+            resources: 0,
+            uses: 0,
+            attachedByUids: [],
+          },
+        ],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+    ];
+    gatheringSave.investigators[0].locationId = "01115";
+    gatheringSave.investigators[1].locationId = "01112";
+    gatheringSave.investigators[0].actionsRemaining = 3;
+    gatheringSave.investigators[0].turnStarted = true;
+    gatheringSave.investigators[0].turnEnded = false;
+    gatheringSave.investigators[0].hasActedThisRound = false;
+    gatheringSave.investigators[0].assets = [
+      {
+        uid: "e2e_beatcop",
+        card: beatCopCard,
+        ownerId: "inv1",
+        controllerId: "inv1",
+        exhausted: false,
+        damage: 0,
+        horror: 0,
+        doom: 0,
+        clues: 0,
+        resources: 0,
+        uses: 0,
+        attachedByUids: [],
+      },
+    ];
+
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, gatheringSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="prev-agenda-1"]');
+    await page.waitForSelector('[data-testid="prev-act-1"]');
+    await page.waitForSelector('[data-testid="prev-act-2"]');
+    await page.waitForSelector('[data-testid="location-01115"] [data-testid="location-card-01117"]');
+    await waitForImages();
+
+    // Verify Lita card visible in Parlor & inspect
+    await page.screenshot({ path: path.join(SHOT_DIR, "09-lita-in-parlor.png"), fullPage: true });
+    await page.click('[data-testid="location-01115"] [data-testid="location-card-01117"]');
+    await page.waitForSelector('[data-testid="card-inspector-img"]');
+    const litaSrc = await page.locator('[data-testid="card-inspector-img"]').getAttribute("src");
+    if (!litaSrc || !litaSrc.includes("/api/card-image/bundles/cards/01117.png")) {
+      throw new Error(`Expected Lita inspector to use cached proxy URL for 01117.png, got: ${litaSrc}`);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+
+    // Verify previous act 2 opens back side (01109b.png) with stage badge
+    await page.click('[data-testid="prev-act-2"]');
+    await page.waitForSelector('[data-testid="card-inspector-img"]');
+    await waitForImages();
+    const prevActSrc = await page.locator('[data-testid="card-inspector-img"]').getAttribute("src");
+    if (!prevActSrc || !prevActSrc.includes("01109b.png")) {
+      throw new Error(`Expected prev-act-2 to default to 01109b.png, got: ${prevActSrc}`);
+    }
+    const stageBadge = await page.locator('[data-testid="card-inspector-stage-badge"]').innerText();
+    if (!stageBadge.includes("Act 2b")) {
+      throw new Error(`Expected stage badge Act 2b, got: ${stageBadge}`);
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "08-prev-agenda-act.png") });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+
+    // Verify empty asset slot dimensions match equipped asset card dimensions
+    const eqBox = await page.locator('[data-testid="equipped-asset-card"]').first().boundingBox();
+    const emptyBox = await page.locator('[data-testid="empty-slot-hand"]').first().boundingBox();
+    if (!eqBox || !emptyBox) {
+      throw new Error(`Missing asset/slot bounding boxes: eq=${JSON.stringify(eqBox)}, empty=${JSON.stringify(emptyBox)}`);
+    }
+    if (Math.abs(eqBox.width - emptyBox.width) > 2 || Math.abs(eqBox.height - emptyBox.height) > 2) {
+      throw new Error(`Empty slot size mismatch! equipped=${eqBox.width}x${eqBox.height}, empty=${emptyBox.width}x${emptyBox.height}`);
+    }
+    await page.locator('[data-testid="inv-panel-inv1"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOT_DIR, "10-equal-asset-slots.png") });
+    console.log(`[E2E] Verified prev agenda/act buttons, Lita Chantler in Parlor, and equal asset slots (${Math.round(eqBox.width)}x${Math.round(eqBox.height)}).`);
 
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);

@@ -17,6 +17,7 @@ import {
 import {
   getEffectiveSkill,
   getLocationConnections,
+  getLocationDisplayCards,
   getMoveTargets,
   getSlotConflicts,
   getTotalDoomInPlay,
@@ -728,5 +729,48 @@ describe("Night of the Zealot Core Rules & Edge Cases", () => {
     expect(s.pendingPrompt.test.context.sourceCardCode).toBe("01016");
     expect(s.investigators[0].assets.find((a) => a.uid === "gun_1")?.uses).toBe(3);
     expect(getUsableAssetsForSkillTest(s, s.investigators[0], s.pendingPrompt.test).some((o) => o.asset.uid === "gun_1")).toBe(false);
+  });
+
+  it("places Lita Chantler in the Parlor on Act 2 advance, supports legacy fallback, and moves her to assets on Parley", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("torch", 911));
+    s = gameReducer(s, { type: "CHOOSE_ACTIVE_INVESTIGATOR", investigatorId: "inv1" });
+    // Advance Act 1 -> Hallway/Attic/Cellar/Parlor in play
+    advanceAct(s);
+    s = gameReducer(s, { type: "DISMISS_STORY" });
+    // Advance Act 2 -> Parlor revealed, Lita placed in Parlor attachments
+    advanceAct(s);
+    s = gameReducer(s, { type: "DISMISS_STORY" });
+
+    const parlor = s.locations.find((l) => l.id === "01115")!;
+    expect(parlor.revealed).toBe(true);
+    expect(parlor.attachments.some((a) => a.card.canonicalCode === "01117")).toBe(true);
+    expect(s.scenario.setAsideCards.some((c) => c.card.canonicalCode === "01117")).toBe(false);
+    expect(getLocationDisplayCards(s, parlor).some((c) => c.card.canonicalCode === "01117")).toBe(true);
+
+    // Move Roland into Parlor and initiate Parley Lita
+    s.investigators[0].locationId = "01115";
+    s.investigators[0].actionsRemaining = 3;
+    s = gameReducer(s, { type: "ACTION_ACTIVATE_LOCATION", investigatorId: "inv1", locationId: "01115" });
+    expect(s.pendingPrompt?.type).toBe("skill_test");
+    if (s.pendingPrompt?.type === "skill_test") {
+      expect(s.pendingPrompt.test.context.kind).toBe("parley_lita");
+      expect(s.pendingPrompt.test.context.sourceCard?.canonicalCode).toBe("01117");
+      s.pendingPrompt.test.revealedTokens = ["+1"];
+      s.pendingPrompt.test.baseSkillValue = 4;
+      recalcSkillTest(s, s.pendingPrompt.test);
+      s.pendingPrompt.test.stage = "resolved";
+      s = gameReducer(s, { type: "ST_CLOSE_RESULT" });
+    }
+    const parlorAfter = s.locations.find((l) => l.id === "01115")!;
+    expect(parlorAfter.attachments.some((a) => a.card.canonicalCode === "01117")).toBe(false);
+    expect(s.investigators[0].assets.some((a) => a.card.canonicalCode === "01117")).toBe(true);
+
+    // Legacy fallback: older save where Lita is still in setAsideCards while Parlor is revealed
+    const legacy = advanceThroughSetup(makeStandardRolandWendy("torch", 912));
+    advanceAct(legacy);
+    const legacyParlor = legacy.locations.find((l) => l.id === "01115")!;
+    legacyParlor.revealed = true;
+    expect(legacyParlor.attachments.length).toBe(0);
+    expect(getLocationDisplayCards(legacy, legacyParlor).some((c) => c.card.canonicalCode === "01117")).toBe(true);
   });
 });

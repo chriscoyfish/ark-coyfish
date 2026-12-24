@@ -5,11 +5,62 @@ import { createPortal } from "react-dom";
 import { ArkhamCard } from "@/engine/types";
 import { FACTION_THEME } from "./ArkhamSymbols";
 
+const prefetchedUrls = new Set<string>();
+const prefetchQueue: string[] = [];
+let activePrefetches = 0;
+let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+const MAX_PREFETCH_CONCURRENCY = 2;
+
+function pumpPrefetchQueue() {
+  while (activePrefetches < MAX_PREFETCH_CONCURRENCY && prefetchQueue.length > 0) {
+    const url = prefetchQueue.shift()!;
+    activePrefetches += 1;
+    const img = new window.Image();
+    img.decoding = "async";
+    const done = () => {
+      activePrefetches = Math.max(0, activePrefetches - 1);
+      pumpPrefetchQueue();
+    };
+    img.onload = done;
+    img.onerror = done;
+    img.src = url;
+  }
+}
+
 export function getCardImageUrl(card: ArkhamCard, useBack = false): string | null {
   const src = useBack ? card.backimagesrc : card.imagesrc;
   if (!src) return null;
+  if (src.startsWith("/bundles/cards/")) {
+    return `/api/card-image${src}`;
+  }
+  const arkhamDbMatch = src.match(/^https?:\/\/(?:www\.)?arkhamdb\.com(\/bundles\/cards\/.+)$/i);
+  if (arkhamDbMatch) {
+    return `/api/card-image${arkhamDbMatch[1]}`;
+  }
   if (src.startsWith("http")) return src;
   return `https://arkhamdb.com${src}`;
+}
+
+export function prefetchCardImages(urls: Array<string | null | undefined>): void {
+  if (typeof window === "undefined") return;
+  let added = false;
+  for (const u of urls) {
+    if (!u || prefetchedUrls.has(u)) continue;
+    prefetchedUrls.add(u);
+    prefetchQueue.push(u);
+    added = true;
+  }
+  if (!added || prefetchTimer) return;
+  prefetchTimer = setTimeout(() => {
+    prefetchTimer = null;
+    if ("requestIdleCallback" in window) {
+      (window as Window & { requestIdleCallback: (cb: () => void) => number }).requestIdleCallback(
+        pumpPrefetchQueue
+      );
+    } else {
+      pumpPrefetchQueue();
+    }
+  }, 500);
 }
 
 export function CardHoverZoomPortal({

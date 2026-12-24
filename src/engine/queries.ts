@@ -938,3 +938,17 @@ export function getUsableAssetsForSkillTest(
 
   return options;
 }
+
+export function getLocationDisplayCards(state: GameState, loc: LocationInstance): CardInstance[] {
+  const cards = [...loc.attachments];
+  if (
+    loc.id === "01115" &&
+    loc.revealed &&
+    !cards.some((a) => a.card.canonicalCode === "01117") &&
+    !state.investigators.some((i) => i.assets.some((a) => a.card.canonicalCode === "01117"))
+  ) {
+    const setAsideLita = state.scenario.setAsideCards.find((c) => c.card.canonicalCode === "01117");
+    if (setAsideLita) cards.push(setAsideLita);
+  }
+  return cards;
+}

@@ -595,16 +595,16 @@ export function InvestigatorPanel({
                   key={`empty_${s.key}_${i}`}
                   data-testid={`empty-slot-${s.key}`}
                   title={`Empty ${s.label} slot`}
-                  className="flex aspect-[300/418] w-[76px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[9px] border border-dashed border-[#c9a24b]/30 bg-black/30 select-none sm:w-[82px]"
+                  className="flex aspect-[300/418] w-24 shrink-0 flex-col items-center justify-center gap-1.5 rounded-[9px] border border-dashed border-[#c9a24b]/30 bg-black/30 select-none sm:w-28"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={s.icon}
                     alt={`${s.label} slot`}
                     draggable={false}
-                    className="h-9 w-9 opacity-45"
+                    className="h-11 w-11 opacity-45 sm:h-12 sm:w-12"
                   />
-                  <span className="font-display text-[8px] font-semibold uppercase tracking-[0.12em] text-[#a6936c]/80">
+                  <span className="font-display text-[9px] font-semibold uppercase tracking-[0.12em] text-[#a6936c]/80">
                     {s.label}
                   </span>
                 </div>
@@ -734,45 +734,47 @@ function AssetCardChip({
 
   return (
     <div className="flex w-24 shrink-0 flex-col gap-1 sm:w-28">
-      <CardThumbnail
-        card={asset.card}
-        exhausted={asset.exhausted}
-        onClick={() => onInspect(asset.card)}
-        className="w-full"
-        topLeftBadge={
-          asset.card.slot ? (
-            <span className="rounded-sm border border-[#e0ba66]/60 bg-[#4f3911]/95 px-1.5 py-0.5 font-display text-[7px] font-bold uppercase tracking-wider text-[#ffefc8]">
-              {asset.card.slot}
-            </span>
-          ) : undefined
-        }
-        topRightBadge={
-          asset.uses > 0 ? (
-            <span className="rounded-full border border-cyan-300/60 bg-[#0d3340]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-100">
-              {asset.uses}
-            </span>
-          ) : asset.doom > 0 ? (
-            <span className="rounded-full border border-rose-400/60 bg-[#5c121b]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-100">
-              ☠{asset.doom}
-            </span>
-          ) : asset.exhausted ? (
-            <span className="rounded-sm bg-[#d9a640] px-1 py-0.5 font-display text-[7px] font-bold uppercase text-[#140d05]">
-              Exh
-            </span>
-          ) : undefined
-        }
-        bottomOverlay={
-          <div className="flex items-center justify-between gap-1 font-mono text-[9px] font-bold">
-            <span className="truncate text-[#f4e2b8]">{asset.card.name}</span>
-            {(asset.card.health ?? 0) > 0 || (asset.card.sanity ?? 0) > 0 ? (
-              <span className="shrink-0">
-                {(asset.card.health ?? 0) > 0 && <span className="text-rose-300">♥{asset.damage}/{asset.card.health}</span>}{" "}
-                {(asset.card.sanity ?? 0) > 0 && <span className="text-sky-300">✦{asset.horror}/{asset.card.sanity}</span>}
+      <div data-testid="equipped-asset-card" className="w-full">
+        <CardThumbnail
+          card={asset.card}
+          exhausted={asset.exhausted}
+          onClick={() => onInspect(asset.card)}
+          className="w-full"
+          topLeftBadge={
+            asset.card.slot ? (
+              <span className="rounded-sm border border-[#e0ba66]/60 bg-[#4f3911]/95 px-1.5 py-0.5 font-display text-[7px] font-bold uppercase tracking-wider text-[#ffefc8]">
+                {asset.card.slot}
               </span>
-            ) : null}
-          </div>
-        }
-      />
+            ) : undefined
+          }
+          topRightBadge={
+            asset.uses > 0 ? (
+              <span className="rounded-full border border-cyan-300/60 bg-[#0d3340]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-100">
+                {asset.uses}
+              </span>
+            ) : asset.doom > 0 ? (
+              <span className="rounded-full border border-rose-400/60 bg-[#5c121b]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-100">
+                ☠{asset.doom}
+              </span>
+            ) : asset.exhausted ? (
+              <span className="rounded-sm bg-[#d9a640] px-1 py-0.5 font-display text-[7px] font-bold uppercase text-[#140d05]">
+                Exh
+              </span>
+            ) : undefined
+          }
+          bottomOverlay={
+            <div className="flex items-center justify-between gap-1 font-mono text-[9px] font-bold">
+              <span className="truncate text-[#f4e2b8]">{asset.card.name}</span>
+              {(asset.card.health ?? 0) > 0 || (asset.card.sanity ?? 0) > 0 ? (
+                <span className="shrink-0">
+                  {(asset.card.health ?? 0) > 0 && <span className="text-rose-300">♥{asset.damage}/{asset.card.health}</span>}{" "}
+                  {(asset.card.sanity ?? 0) > 0 && <span className="text-sky-300">✦{asset.horror}/{asset.card.sanity}</span>}
+                </span>
+              ) : null}
+            </div>
+          }
+        />
+      </div>
 
       <div className="flex flex-col gap-0.5">
         {canTriggerAction && canFire && firstEnemyUid && (

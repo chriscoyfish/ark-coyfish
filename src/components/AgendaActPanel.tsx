@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpCircle, Flame, Layers, Plus, Minus, Sparkles } from "lucide-react";
+import { ArrowUpCircle, Flame, History, Layers, Plus, Minus, Sparkles } from "lucide-react";
 import { ArkhamCard, GameAction, GameState } from "@/engine/types";
 import {
   getActClueThreshold,
@@ -23,10 +23,12 @@ export function AgendaActPanel({
   state: GameState;
   showAssist: boolean;
   dispatch: (action: GameAction) => void;
-  onInspect: (card: ArkhamCard) => void;
+  onInspect: (card: ArkhamCard, opts?: { defaultBack?: boolean }) => void;
 }) {
   const agenda = getCurrentAgenda(state);
   const act = getCurrentAct(state);
+  const prevAgendas = state.scenario.agendaDeck.slice(0, state.scenario.agendaIndex);
+  const prevActs = state.scenario.actDeck.slice(0, state.scenario.actIndex);
   const totalDoom = getTotalDoomInPlay(state);
   const doomThreshold = getAgendaDoomThreshold(state);
   const clueThreshold = getActClueThreshold(state);
@@ -73,6 +75,31 @@ export function AgendaActPanel({
               )}
             </div>
           </div>
+          {prevAgendas.length > 0 && (
+            <div
+              data-testid="prev-agendas-row"
+              className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-rose-400/20 pt-2"
+            >
+              <span className="font-display text-[9px] font-bold uppercase tracking-wider text-rose-300/80">
+                Prev:
+              </span>
+              {prevAgendas.map((ag, i) => {
+                const st = ag.stage ?? i + 1;
+                return (
+                  <button
+                    key={ag.code}
+                    type="button"
+                    data-testid={`prev-agenda-${st}`}
+                    title={`View Agenda ${st}b: ${ag.back_name || ag.name}`}
+                    onClick={() => onInspect(ag, { defaultBack: true })}
+                    className="inline-flex items-center gap-1 rounded border border-rose-400/40 bg-[#2b1015]/80 px-1.5 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-rose-200 transition hover:border-rose-300 hover:bg-[#3f161e]"
+                  >
+                    <History className="h-2.5 w-2.5" /> Agenda {st}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -121,6 +148,31 @@ export function AgendaActPanel({
               <ArrowUpCircle className="h-4 w-4" />
               {act.canonicalCode === "01123" ? "Draw Cultist" : "Advance Act!"}
             </button>
+          )}
+          {prevActs.length > 0 && (
+            <div
+              data-testid="prev-acts-row"
+              className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-emerald-400/20 pt-2"
+            >
+              <span className="font-display text-[9px] font-bold uppercase tracking-wider text-emerald-300/80">
+                Prev:
+              </span>
+              {prevActs.map((ac, i) => {
+                const st = ac.stage ?? i + 1;
+                return (
+                  <button
+                    key={ac.code}
+                    type="button"
+                    data-testid={`prev-act-${st}`}
+                    title={`View Act ${st}b: ${ac.back_name || ac.name}`}
+                    onClick={() => onInspect(ac, { defaultBack: true })}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-400/40 bg-[#0d2d22]/80 px-1.5 py-0.5 font-display text-[9px] font-bold uppercase tracking-wider text-emerald-200 transition hover:border-emerald-300 hover:bg-[#154534]"
+                  >
+                    <History className="h-2.5 w-2.5" /> Act {st}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       )}

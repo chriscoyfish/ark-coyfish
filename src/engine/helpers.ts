@@ -986,7 +986,31 @@ export function advanceAct(state: GameState): void {
   if (code === "01109") {
     // Gathering Act 2 -> Reveal Parlor, put Lita Chantler in Parlor, spawn Ghoul Priest in Hallway
     const parlor = getLocation(state, "01115");
-    if (parlor) parlor.revealed = true;
+    if (parlor) {
+      parlor.revealed = true;
+      if (!parlor.attachments.some((a) => a.card.canonicalCode === "01117")) {
+        const litaIdx = state.scenario.setAsideCards.findIndex((c) => c.card.canonicalCode === "01117");
+        const lita: CardInstance =
+          litaIdx !== -1
+            ? state.scenario.setAsideCards.splice(litaIdx, 1)[0]
+            : {
+                uid: allocUid(state, "sc"),
+                card: getCoreCard("01117"),
+                ownerId: "scenario",
+                controllerId: "scenario",
+                exhausted: false,
+                damage: 0,
+                horror: 0,
+                doom: 0,
+                clues: 0,
+                resources: 0,
+                uses: 0,
+                attachedByUids: [],
+              };
+        lita.attachedTo = "01115";
+        parlor.attachments.push(lita);
+      }
+    }
     // Remove Ghoul Priest from set-aside and spawn in Hallway
     const gpIdx = state.scenario.setAsideEnemies.findIndex((e) => e.card.canonicalCode === "01116");
     const gpCard = gpIdx !== -1 ? state.scenario.setAsideEnemies.splice(gpIdx, 1)[0].card : getCoreCard("01116");

@@ -2,7 +2,7 @@
 
 import { Undo2, BookOpen, ScrollText, Wrench, RotateCcw, Sparkles } from "lucide-react";
 import { GameState, PhaseId } from "@/engine/types";
-import { ElderSignSvg, toRoman } from "./ArkhamSymbols";
+import { toRoman } from "./ArkhamSymbols";
 
 const PHASES: Array<{ id: PhaseId; label: string }> = [
   { id: "mythos", label: "Mythos" },
@@ -37,9 +37,12 @@ export function TopBar({
   return (
     <header className="arkham-panel relative z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-[#c9a24b]/65 bg-gradient-to-b from-[#2b2113] to-[#110d08] shadow-lg shadow-black/70">
-          <ElderSignSvg className="h-5 w-5 text-[#e8c675]" />
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/app-icon.svg"
+          alt="Arkham Online"
+          className="h-10 w-10 shrink-0 rounded-xl shadow-[0_0_16px_rgba(16,185,129,0.28)]"
+        />
         <div>
           <div className="font-display text-[10px] font-bold uppercase tracking-[0.2em] text-[#c9ae74]">
             {state.scenario.header} · {state.difficulty.toUpperCase()}

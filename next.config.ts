@@ -11,6 +11,14 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async headers() {
+    const immutable = [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }];
+    return [
+      { source: "/tokens/:path*", headers: immutable },
+      { source: "/slots/:path*", headers: immutable },
+      { source: "/app-icon.svg", headers: immutable },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

@@ -8,12 +8,13 @@ import {
   getEnemyMaxHealth,
   getInvestigator,
   getLocationConnections,
+  getLocationDisplayCards,
   getLocationShroud,
   getLocationSymbol,
   getMoveTargets,
 } from "@/engine/queries";
 import { ArtDecoDivider, ClueChit, LocationSymbolBadge, SkullTokenSvg } from "./ArkhamSymbols";
-import { CardHoverZoomPortal, getCardImageUrl } from "./CardVisual";
+import { CardHoverZoomPortal, CardThumbnail, getCardImageUrl } from "./CardVisual";
 
 export function LocationMap({
   state,
@@ -46,8 +47,9 @@ export function LocationMap({
   const cols = Math.max(3, maxCol + 1);
   const rows = Math.max(1, maxRow + 1);
 
+  const hasLocationCards = state.locations.some((l) => getLocationDisplayCards(state, l).length > 0);
   const cellW = cols >= 4 ? 178 : 226;
-  const cellH = rows >= 3 ? 216 : 228;
+  const cellH = rows >= 3 ? (hasLocationCards ? 260 : 216) : hasLocationCards ? 268 : 228;
   const padX = 10;
   const padY = 12;
   const svgW = cols * cellW + padX * 2;
@@ -111,6 +113,7 @@ export function LocationMap({
           const hasLockedDoor = loc.attachments.some((a) => a.card.canonicalCode === "01174");
           const hasFog = loc.attachments.some((a) => a.card.canonicalCode === "01168");
           const hasBarricade = loc.attachments.some((a) => a.card.canonicalCode === "01038");
+          const locCards = getLocationDisplayCards(state, loc);
           const specialAction = getLocationSpecialActionLabel(state, loc, activeInv);
           const artUrl = getCardImageUrl(loc.card, !loc.revealed && Boolean(loc.card.backimagesrc));
 
@@ -260,6 +263,51 @@ export function LocationMap({
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Story Assets & Attached Cards Here */}
+                {locCards.length > 0 && (
+                  <div className="space-y-1" data-testid={`location-cards-${loc.id}`}>
+                    {locCards.map((att) => {
+                      const code = att.card.canonicalCode || att.card.code;
+                      const isStory = code === "01117";
+                      const isBarricade = code === "01038";
+                      const roleLabel = isStory
+                        ? "Story Ally · Parley"
+                        : code === "01174"
+                        ? "Locked · Action"
+                        : code === "01168"
+                        ? "+2 Shroud"
+                        : isBarricade
+                        ? "Blocks Non-Elite"
+                        : att.card.type_name;
+                      const toneCls = isStory
+                        ? "border-emerald-400/55 bg-[#0e261c]/90 text-emerald-100 hover:border-[#e4be6a]"
+                        : isBarricade
+                        ? "border-sky-400/55 bg-[#0b2338]/90 text-sky-100 hover:border-sky-300"
+                        : "border-rose-400/55 bg-[#351117]/90 text-rose-100 hover:border-rose-300";
+                      return (
+                        <button
+                          key={att.uid}
+                          type="button"
+                          data-testid={`location-card-${code}`}
+                          onClick={() => onInspect(att.card)}
+                          title={`Inspect ${att.card.name}`}
+                          className={`flex w-full items-center gap-1.5 rounded-md border p-1 text-left transition ${toneCls}`}
+                        >
+                          <CardThumbnail card={att.card} className="w-7 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-arkham text-[10px] font-semibold leading-tight text-[#faf0d7]">
+                              {att.card.name}
+                            </div>
+                            <div className="truncate font-mono text-[8px] opacity-85">
+                              {roleLabel}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 

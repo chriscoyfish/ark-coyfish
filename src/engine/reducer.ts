@@ -512,13 +512,23 @@ export function gameReducer(prevState: GameState, action: GameAction): GameState
 
       // Parlor (01115): Parley Lita Chantler if not yet controlled
       if (loc.id === "01115" && loc.revealed && !isLitaControlled(state)) {
+        const litaCard =
+          loc.attachments.find((a) => a.card.canonicalCode === "01117")?.card ??
+          state.scenario.setAsideCards.find((c) => c.card.canonicalCode === "01117")?.card ??
+          getCoreCard("01117");
         inv.actionsRemaining -= 1;
         startSkillTest(state, {
           investigatorId: inv.id,
           skill: "intellect",
           difficulty: 4,
           difficultyLabel: "Parley Lita Chantler (Intellect 4)",
-          context: { kind: "parley_lita", locationId: "01115", sourceName: "Parley Lita Chantler" },
+          context: {
+            kind: "parley_lita",
+            locationId: "01115",
+            sourceCard: litaCard,
+            sourceCardCode: "01117",
+            sourceName: "Parley Lita Chantler",
+          },
         });
         return state;
       }
@@ -2583,9 +2593,22 @@ function finalizeSkillTest(state: GameState, test: SkillTestState): void {
       }
     }
   } else if (ctx.kind === "parley_lita" && test.succeeded) {
-    const scIdx = state.scenario.setAsideCards.findIndex((c) => c.card.canonicalCode === "01117");
-    if (scIdx !== -1) {
-      const [lita] = state.scenario.setAsideCards.splice(scIdx, 1);
+    const parlor = getLocation(state, "01115");
+    let lita: CardInstance | undefined;
+    if (parlor) {
+      const pIdx = parlor.attachments.findIndex((a) => a.card.canonicalCode === "01117");
+      if (pIdx !== -1) {
+        [lita] = parlor.attachments.splice(pIdx, 1);
+        lita.attachedTo = undefined;
+      }
+    }
+    if (!lita) {
+      const scIdx = state.scenario.setAsideCards.findIndex((c) => c.card.canonicalCode === "01117");
+      if (scIdx !== -1) {
+        [lita] = state.scenario.setAsideCards.splice(scIdx, 1);
+      }
+    }
+    if (lita) {
       lita.controllerId = inv.id;
       inv.assets.push(lita);
       addLog(state, "story", `${inv.name} convinces Lita Chantler to join! (+1 Combat, +1 dmg vs Monsters)`, inv.id);
