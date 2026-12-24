@@ -88,6 +88,31 @@ function getPromptSummary(state: GameState, prompt: PendingPrompt): { label: str
   }
 }
 
+function DialogUndoButton({
+  canUndo,
+  onUndo,
+  testId = "dialog-undo-btn",
+  className = "",
+}: {
+  canUndo: boolean;
+  onUndo: () => void;
+  testId?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      disabled={!canUndo}
+      onClick={onUndo}
+      title="Undo last action"
+      className={`inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-3.5 py-2 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114] disabled:opacity-40 ${className}`}
+    >
+      <Undo2 className="h-3.5 w-3.5 text-[#e4be6a]" /> Undo
+    </button>
+  );
+}
+
 export function PromptOverlay({
   state,
   canUndo,
@@ -109,6 +134,10 @@ export function PromptOverlay({
   const isTurnOrder = prompt.type === "choose_investigator_order";
   const canPeek = prompt.type !== "mulligan" && prompt.type !== "resolution" && prompt.type !== "player_window";
   const isPeeking = canPeek && peekedPromptKey === promptKey;
+  const handleUndo = () => {
+    setPeekedPromptKey(null);
+    onUndo();
+  };
 
   if (isPeeking) {
     const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
@@ -148,19 +177,12 @@ export function PromptOverlay({
               <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> Inspect {summary.card.name}
             </button>
           )}
-          {prompt.type === "skill_test" && canUndo && (
-            <button
-              type="button"
-              data-testid="skill-test-undo-btn"
-              onClick={() => {
-                setPeekedPromptKey(null);
-                onUndo();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e6c26e]"
-            >
-              <Undo2 className="h-3.5 w-3.5 text-[#e4be6a]" /> Undo
-            </button>
-          )}
+          <DialogUndoButton
+            canUndo={canUndo}
+            onUndo={handleUndo}
+            testId={prompt.type === "skill_test" ? "skill-test-undo-btn" : "dialog-undo-btn"}
+            className="px-3 py-1.5 text-[11px]"
+          />
           <button
             type="button"
             data-testid="toggle-peek-board-btn"
@@ -188,26 +210,37 @@ export function PromptOverlay({
     <div className={`fixed inset-0 z-40 flex items-center justify-center overflow-y-auto p-3 ${backdropCls}`}>
       <div className={`my-auto w-full ${maxWidthCls}`}>
         {prompt.type === "story" && (
-          <StoryModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} onPeekBoard={onPeekBoard} />
+          <StoryModal
+            prompt={prompt}
+            canUndo={canUndo}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onPeekBoard={onPeekBoard}
+            onUndo={handleUndo}
+          />
         )}
         {prompt.type === "mulligan" && (
           <MulliganModal
             key={`${prompt.investigatorId}-${prompt.step ?? "select"}`}
             state={state}
             prompt={prompt}
+            canUndo={canUndo}
             dispatch={dispatch}
             onInspect={onInspect}
+            onUndo={handleUndo}
           />
         )}
         {prompt.type === "choose_investigator_order" && (
           <ChooseTurnOrderModal
             state={state}
+            canUndo={canUndo}
             dispatch={(action) => {
               setPeekedPromptKey(null);
               dispatch(action);
             }}
             onPeekBoard={onPeekBoard}
             onInspect={onInspect}
+            onUndo={handleUndo}
           />
         )}
         {prompt.type === "skill_test" && (
@@ -218,37 +251,60 @@ export function PromptOverlay({
             dispatch={dispatch}
             onInspect={onInspect}
             onPeekBoard={onPeekBoard}
-            onUndo={onUndo}
+            onUndo={handleUndo}
           />
         )}
         {prompt.type === "assign_damage_horror" && (
           <DamageAssignModal
             state={state}
             assignment={prompt.assignment}
+            canUndo={canUndo}
             dispatch={dispatch}
             onInspect={onInspect}
             onPeekBoard={onPeekBoard}
+            onUndo={handleUndo}
           />
         )}
         {prompt.type === "choose_option" && (
           <ChooseOptionModal
             prompt={prompt}
+            canUndo={canUndo}
             dispatch={dispatch}
             onInspect={onInspect}
             onPeekBoard={onPeekBoard}
+            onUndo={handleUndo}
           />
         )}
         {prompt.type === "choose_cards" && (
-          <ChooseCardsModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+          <ChooseCardsModal
+            prompt={prompt}
+            canUndo={canUndo}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onUndo={handleUndo}
+          />
         )}
         {prompt.type === "reorder_cards" && (
-          <ReorderCardsModal prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+          <ReorderCardsModal
+            prompt={prompt}
+            canUndo={canUndo}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onUndo={handleUndo}
+          />
         )}
         {prompt.type === "reaction_window" && (
-          <ReactionModal prompt={prompt} dispatch={dispatch} />
+          <ReactionModal prompt={prompt} canUndo={canUndo} dispatch={dispatch} onUndo={handleUndo} />
         )}
         {prompt.type === "resolution" && (
-          <ResolutionModal state={state} prompt={prompt} dispatch={dispatch} onInspect={onInspect} />
+          <ResolutionModal
+            state={state}
+            prompt={prompt}
+            canUndo={canUndo}
+            dispatch={dispatch}
+            onInspect={onInspect}
+            onUndo={handleUndo}
+          />
         )}
         {prompt.type === "player_window" && (
           <div className="arkham-panel relative rounded-2xl p-6 text-center">
@@ -256,12 +312,15 @@ export function PromptOverlay({
             <ArtDecoCorner position="br" />
             <h3 className="font-arkham text-xl text-[#f6e7c4]">{prompt.label}</h3>
             <p className="mt-2 text-sm italic text-[#b9aa8e]">Player window open for fast cards or reactions.</p>
-            <button
-              onClick={() => dispatch({ type: "PASS_PLAYER_WINDOW" })}
-              className="mt-4 rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-5 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#140e07]"
-            >
-              Continue
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <DialogUndoButton canUndo={canUndo} onUndo={handleUndo} />
+              <button
+                onClick={() => dispatch({ type: "PASS_PLAYER_WINDOW" })}
+                className="rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#b28430] px-5 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#140e07]"
+              >
+                Continue
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -271,14 +330,18 @@ export function PromptOverlay({
 
 function StoryModal({
   prompt,
+  canUndo,
   dispatch,
   onInspect,
   onPeekBoard,
+  onUndo,
 }: {
   prompt: Extract<PendingPrompt, { type: "story" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
   onPeekBoard: () => void;
+  onUndo: () => void;
 }) {
   const isMythosDraw = prompt.kind === "mythos_draw";
   return (
@@ -336,14 +399,17 @@ function StoryModal({
       )}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          data-testid="toggle-peek-board-btn"
-          onClick={onPeekBoard}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
-        >
-          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="toggle-peek-board-btn"
+            onClick={onPeekBoard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
+          </button>
+          <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
+        </div>
         <button
           onClick={() => dispatch({ type: "DISMISS_STORY" })}
           data-testid="story-dismiss-btn"
@@ -359,13 +425,17 @@ function StoryModal({
 function MulliganModal({
   state,
   prompt,
+  canUndo,
   dispatch,
   onInspect,
+  onUndo,
 }: {
   state: GameState;
   prompt: Extract<PendingPrompt, { type: "mulligan" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const { investigatorId } = prompt;
   const inv = getInvestigator(state, investigatorId);
@@ -464,8 +534,11 @@ function MulliganModal({
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#c9a24b]/25 pt-4">
-          <div className="text-xs italic text-[#bcae92]">
-            Showing {inv.hand.length} card{inv.hand.length === 1 ? "" : "s"} in opening hand ({drawnSet.size} newly drawn).
+          <div className="flex flex-wrap items-center gap-3 text-xs italic text-[#bcae92]">
+            <DialogUndoButton canUndo={canUndo} onUndo={onUndo} className="not-italic" />
+            <span>
+              Showing {inv.hand.length} card{inv.hand.length === 1 ? "" : "s"} in opening hand ({drawnSet.size} newly drawn).
+            </span>
           </div>
           <button
             type="button"
@@ -570,6 +643,7 @@ function MulliganModal({
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#c9a24b]/25 pt-4">
         <div className="flex flex-wrap items-center gap-3 text-xs">
+          <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
           <span className="text-[#dfd4bc]">
             {selected.length === 0
               ? `Keeping all ${inv.hand.length} cards — click any card to mark it for mulligan.`
@@ -618,14 +692,18 @@ function MulliganModal({
 
 function ChooseTurnOrderModal({
   state,
+  canUndo,
   dispatch,
   onPeekBoard,
   onInspect,
+  onUndo,
 }: {
   state: GameState;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onPeekBoard: () => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const unacted = getActiveInvestigators(state).filter((i) => !i.hasActedThisRound);
   const drawn = state.scenario.mythosDrawnCards ?? [];
@@ -641,7 +719,7 @@ function ChooseTurnOrderModal({
       </div>
       <h2 className="font-arkham mt-1 text-2xl text-[#faf0d7]">Choose Next Investigator</h2>
 
-      <div className="mt-3 flex justify-center">
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
           data-testid="toggle-peek-board-btn"
@@ -650,6 +728,7 @@ function ChooseTurnOrderModal({
         >
           <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
         </button>
+        <DialogUndoButton canUndo={canUndo} onUndo={onUndo} className="py-1.5 text-[11px]" />
       </div>
 
       {drawn.length > 0 && (
@@ -1188,15 +1267,19 @@ function SkillTestModal({
 function DamageAssignModal({
   state,
   assignment,
+  canUndo,
   dispatch,
   onInspect,
   onPeekBoard,
+  onUndo,
 }: {
   state: GameState;
   assignment: Extract<PendingPrompt, { type: "assign_damage_horror" }>["assignment"];
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
   onPeekBoard: () => void;
+  onUndo: () => void;
 }) {
   const inv = getInvestigator(state, assignment.investigatorId);
   const eligible = inv.assets.filter(
@@ -1306,14 +1389,17 @@ function DamageAssignModal({
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          data-testid="toggle-peek-board-btn"
-          onClick={onPeekBoard}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
-        >
-          <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="toggle-peek-board-btn"
+            onClick={onPeekBoard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/55 bg-[#1c160f] px-4 py-2 font-display text-[11px] font-bold uppercase tracking-wider text-[#f3e3be] transition hover:border-[#f0cd7e] hover:bg-[#2c2114]"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
+          </button>
+          <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
+        </div>
         <button
           onClick={() =>
             dispatch({
@@ -1338,17 +1424,21 @@ function DamageAssignModal({
 
 function ChooseOptionModal({
   prompt,
+  canUndo,
   dispatch,
   onInspect,
   onPeekBoard,
+  onUndo,
 }: {
   prompt: Extract<PendingPrompt, { type: "choose_option" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
   onPeekBoard: () => void;
+  onUndo: () => void;
 }) {
   return (
-    <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
+    <div data-testid="choose-option-modal" className="arkham-panel turn-stage-enter relative rounded-2xl p-6">
       <ArtDecoCorner position="tl" />
       <ArtDecoCorner position="tr" />
       <ArtDecoCorner position="bl" />
@@ -1370,6 +1460,7 @@ function ChooseOptionModal({
         {prompt.options.map((opt) => (
           <button
             key={opt.id}
+            data-testid={`choose-option-${opt.id}`}
             disabled={opt.disabled}
             onClick={() => dispatch({ type: "CHOOSE_OPTION", optionId: opt.id })}
             className="rounded-xl border border-[#c9a24b]/40 bg-black/45 px-4 py-3 text-left transition hover:border-[#e6c26e] hover:bg-[#1e1811] disabled:opacity-40"
@@ -1379,7 +1470,7 @@ function ChooseOptionModal({
           </button>
         ))}
       </div>
-      <div className="mt-4 flex justify-start">
+      <div className="mt-4 flex flex-wrap items-center justify-start gap-2">
         <button
           type="button"
           data-testid="toggle-peek-board-btn"
@@ -1388,6 +1479,7 @@ function ChooseOptionModal({
         >
           <Eye className="h-3.5 w-3.5 text-[#e4be6a]" /> View Board
         </button>
+        <DialogUndoButton canUndo={canUndo} onUndo={onUndo} className="py-1.5" />
       </div>
     </div>
   );
@@ -1395,12 +1487,16 @@ function ChooseOptionModal({
 
 function ChooseCardsModal({
   prompt,
+  canUndo,
   dispatch,
   onInspect,
+  onUndo,
 }: {
   prompt: Extract<PendingPrompt, { type: "choose_cards" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const toggle = (uid: string) => {
@@ -1450,10 +1546,13 @@ function ChooseCardsModal({
           );
         })}
       </div>
-      <div className="mt-5 flex items-center justify-between">
-        <span className="font-mono text-xs text-[#bcae92]">
-          Selected: {selected.length} (need {prompt.minSelect}–{prompt.maxSelect})
-        </span>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
+          <span className="font-mono text-xs text-[#bcae92]">
+            Selected: {selected.length} (need {prompt.minSelect}–{prompt.maxSelect})
+          </span>
+        </div>
         <button
           disabled={!valid}
           onClick={() => dispatch({ type: "CHOOSE_CARDS", selectedUids: selected })}
@@ -1468,12 +1567,16 @@ function ChooseCardsModal({
 
 function ReorderCardsModal({
   prompt,
+  canUndo,
   dispatch,
   onInspect,
+  onUndo,
 }: {
   prompt: Extract<PendingPrompt, { type: "reorder_cards" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const [order, setOrder] = useState(prompt.cards);
   const move = (idx: number, dir: -1 | 1) => {
@@ -1511,7 +1614,8 @@ function ReorderCardsModal({
           </div>
         ))}
       </div>
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
         <button
           onClick={() => dispatch({ type: "SUBMIT_REORDER", orderedUids: order.map((c) => c.uid) })}
           className="font-display rounded-lg border border-[#f2d080]/70 bg-gradient-to-b from-[#e4be6a] to-[#a97b28] px-5 py-2 text-xs font-bold uppercase text-[#140e07]"
@@ -1525,10 +1629,14 @@ function ReorderCardsModal({
 
 function ReactionModal({
   prompt,
+  canUndo,
   dispatch,
+  onUndo,
 }: {
   prompt: Extract<PendingPrompt, { type: "reaction_window" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
+  onUndo: () => void;
 }) {
   return (
     <div className="arkham-panel turn-stage-enter relative rounded-2xl p-6" style={{ borderColor: "rgba(92, 214, 159, 0.48)" }}>
@@ -1556,6 +1664,9 @@ function ReactionModal({
           Skip Reaction
         </button>
       </div>
+      <div className="mt-4 flex justify-start">
+        <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
+      </div>
     </div>
   );
 }
@@ -1563,13 +1674,17 @@ function ReactionModal({
 function ResolutionModal({
   state,
   prompt,
+  canUndo,
   dispatch,
   onInspect,
+  onUndo,
 }: {
   state: GameState;
   prompt: Extract<PendingPrompt, { type: "resolution" }>;
+  canUndo: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onUndo: () => void;
 }) {
   const [litaTarget, setLitaTarget] = useState<string>(state.leadInvestigatorId);
   const [storyAssetAssignments, setStoryAssetAssignments] = useState<Record<string, string>>(() =>
@@ -1821,7 +1936,8 @@ function ResolutionModal({
         </div>
       )}
 
-      <div className="mt-5 flex justify-end">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <DialogUndoButton canUndo={canUndo} onUndo={onUndo} />
         <button
           onClick={() =>
             dispatch({

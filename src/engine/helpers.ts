@@ -576,6 +576,46 @@ export function putLocationIntoPlay(state: GameState, code: string, revealed = f
   return loc;
 }
 
+function promptChooseSpawnLocation(
+  state: GameState,
+  card: CardInstance["card"],
+  inv: InvestigatorState,
+  candidates: LocationInstance[],
+  spawnRuleLabel: string,
+  opts?: { isCultistDeck?: boolean; continuation?: Continuation }
+): void {
+  const isTentacles = state.scenario.id === "tentacles";
+  state.pendingPrompt = {
+    type: "choose_option",
+    id: allocUid(state, "spwn"),
+    investigatorId: inv.id,
+    title: `Spawn Location — ${card.name}`,
+    body: `${card.name} (${spawnRuleLabel}). Choose which location to spawn it at:`,
+    card,
+    purpose: "choose_spawn_location",
+    data: { card, invId: inv.id, isCultistDeck: Boolean(opts?.isCultistDeck) },
+    continuation: opts?.continuation,
+    options: candidates.map((loc) => {
+      const displayName = loc.revealed
+        ? loc.card.name
+        : isTentacles
+        ? "Arkham Woods (Unrevealed)"
+        : `${loc.card.name} (Unrevealed)`;
+      const dist = shortestPathDistance(state, inv.locationId, loc.id).distance;
+      const distText = Number.isFinite(dist) ? (dist === 0 ? "Your location" : `${dist} step${dist === 1 ? "" : "s"} away`) : "Unreachable";
+      const statsText = loc.revealed
+        ? `Shroud ${getLocationShroud(loc)} · ${loc.clues} clue${loc.clues === 1 ? "" : "s"}`
+        : "Unrevealed";
+      const doomText = loc.doom > 0 ? ` · ${loc.doom} doom` : "";
+      return {
+        id: loc.id,
+        label: displayName,
+        description: `${statsText}${doomText} · ${distText}`,
+      };
+    }),
+  };
+}
+
 export function spawnEnemyFromCard(
   state: GameState,
   card: CardInstance["card"],
@@ -599,17 +639,96 @@ export function spawnEnemyFromCard(
     else if (code === "01139") spawnLocId = getLocation(state, "01129") ? "01129" : null; // Peter -> Miskatonic
     else if (code === "01140") spawnLocId = getLocation(state, "01134") ? "01134" : null; // Victoria -> Northside
     else if (code === "01141") spawnLocId = getLocation(state, "01128") ? "01128" : null; // Ruth -> St. Mary's
-    else if (code === "01169" || code === "01170") {
-      // Acolyte / Wizard of the Order: Any empty location
+    else if (code === "02294") spawnLocId = getLocation(state, "02282") ? "02282" : null; // Devotee of the Key -> Base of the Hill
+    else if (code === "02330") spawnLocId = getLocation(state, "02320") ? "02320" : null; // Yithian Starseeker -> Another Dimension
+    else if (code === "02183") {
+      // Emergent Monstrosity: location to your right (gridCol + 1), else your location
+      const curLoc = getLocation(state, inv.locationId);
+      const rightLoc = curLoc
+        ? state.locations.find((l) => l.gridRow === curLoc.gridRow && l.gridCol === curLoc.gridCol + 1)
+        : undefined;
+      spawnLocId = rightLoc?.id ?? inv.locationId;
+    } else if (code === "01169" || code === "01170" || code === "02224") {
+      // Acolyte / Wizard of the Order / Servant of Many Mouths: Any empty location (no investigators AND no enemies)
       const emptyLocs = state.locations.filter(
         (l) =>
           !state.investigators.some((i) => !i.eliminated && i.locationId === l.id) &&
+          !state.enemies.some((e) => e.locationId === l.id) &&
           canMoveInto(state, l)
       );
-      if (emptyLocs.length > 0) {
-        spawnLocId = pickRandom(state, emptyLocs).id;
+      if (emptyLocs.length === 0) {
+        spawnLocId = null;
+      } else if (emptyLocs.length === 1) {
+        spawnLocId = emptyLocs[0].id;
       } else {
-        spawnLocId = inv.locationId;
+        promptChooseSpawnLocation(state, card, inv, emptyLocs, "Spawn — Any empty location", opts);
+        return null;
+      }
+    } else if (code === "02086") {
+      // Thrall: Location with the most clues
+      const maxClues = Math.max(0, ...state.locations.map((l) => l.clues));
+      const candidates = state.locations.filter((l) => l.clues === maxClues);
+      if (candidates.length === 0) {
+        spawnLocId = null;
+      } else if (candidates.length === 1) {
+        spawnLocId = candidates[0].id;
+      } else {
+        promptChooseSpawnLocation(state, card, inv, candidates, "Spawn — Location with the most clues", opts);
+        return null;
+      }
+    } else if (code === "02095") {
+      // Lupine Thrall: Farthest location from you
+      const withDist = state.locations.map((l) => ({
+        loc: l,
+        dist: shortestPathDistance(state, inv.locationId, l.id).distance,
+      }));
+      const reachable = withDist.filter((x) => Number.isFinite(x.dist));
+      const pool = reachable.length > 0 ? reachable : withDist;
+      const maxDist = Math.max(...pool.map((x) => (Number.isFinite(x.dist) ? x.dist : 0)));
+      const candidates = pool
+        .filter((x) => (Number.isFinite(x.dist) ? x.dist : 0) === maxDist)
+        .map((x) => x.loc);
+      if (candidates.length === 0) {
+        spawnLocId = null;
+      } else if (candidates.length === 1) {
+        spawnLocId = candidates[0].id;
+      } else {
+        promptChooseSpawnLocation(state, card, inv, candidates, "Spawn — Farthest location from you", opts);
+        return null;
+      }
+    } else if (code === "02295") {
+      // Crazed Shoggoth: Nearest [[Altered]] location
+      const altered = state.locations.filter((l) => hasTrait(l.card.traits, "Altered"));
+      if (altered.length === 0) {
+        spawnLocId = null;
+      } else {
+        const withDist = altered.map((l) => ({
+          loc: l,
+          dist: shortestPathDistance(state, inv.locationId, l.id).distance,
+        }));
+        const finite = withDist.filter((x) => Number.isFinite(x.dist));
+        const pool = finite.length > 0 ? finite : withDist;
+        const minDist = Math.min(...pool.map((x) => (Number.isFinite(x.dist) ? x.dist : 0)));
+        const candidates = pool
+          .filter((x) => (Number.isFinite(x.dist) ? x.dist : 0) === minDist)
+          .map((x) => x.loc);
+        if (candidates.length === 1) {
+          spawnLocId = candidates[0].id;
+        } else {
+          promptChooseSpawnLocation(state, card, inv, candidates, "Spawn — Nearest Altered location", opts);
+          return null;
+        }
+      }
+    } else if (code === "02329") {
+      // Interstellar Traveler: Any [[Extradimensional]] location
+      const extraLocs = state.locations.filter((l) => hasTrait(l.card.traits, "Extradimensional"));
+      if (extraLocs.length === 0) {
+        spawnLocId = null;
+      } else if (extraLocs.length === 1) {
+        spawnLocId = extraLocs[0].id;
+      } else {
+        promptChooseSpawnLocation(state, card, inv, extraLocs, "Spawn — Any Extradimensional location", opts);
+        return null;
       }
     } else if (code === "01121b") {
       // The Masked Hunter: Spawn engaged with Prey (Most clues)

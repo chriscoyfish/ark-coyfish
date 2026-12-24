@@ -92,10 +92,12 @@ async function main() {
     // 2. Start Night of the Zealot Campaign (The Gathering)
     await page.click('[data-testid="start-campaign-btn"]');
     await page.waitForSelector('[data-testid="story-modal"]');
+    await page.waitForSelector('[data-testid="story-modal"] [data-testid="dialog-undo-btn"]');
     await page.click('[data-testid="story-dismiss-btn"]');
 
     // Mulligan inv1 (select 2 cards -> review new draws -> continue) & inv2 (keep all 5)
     await page.waitForSelector('[data-testid="mulligan-modal"]');
+    await page.waitForSelector('[data-testid="mulligan-modal"] [data-testid="dialog-undo-btn"]');
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "01b-mulligan-select.png") });
     const mulliganToggles = page.locator('[data-testid^="mulligan-toggle-"]');
@@ -118,6 +120,7 @@ async function main() {
 
     // Choose turn order -> peek board -> pick Roland (verify no "modal" wording shown to user)
     await page.waitForSelector('[data-testid="choose-turn-modal"]');
+    await page.waitForSelector('[data-testid="choose-turn-modal"] [data-testid="dialog-undo-btn"]');
     const turnOrderText = await page.locator('[data-testid="choose-turn-modal"]').innerText();
     if (/modal/i.test(turnOrderText)) {
       throw new Error(`Expected no "modal" wording in choose-turn-modal, got: ${turnOrderText}`);
@@ -254,6 +257,7 @@ async function main() {
       await page.waitForTimeout(80);
     }
     await page.waitForSelector('[data-testid="act-ready-modal"]', { timeout: 5000 });
+    await page.waitForSelector('[data-testid="act-ready-modal"] [data-testid="dialog-undo-btn"]');
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "02d-act-ready-modal.png") });
     await page.click('[data-testid="act-ready-dismiss-btn"]');
@@ -891,6 +895,7 @@ async function main() {
     }
     await page.click('[data-testid="encounter-discard-btn"]');
     await page.waitForSelector('[data-testid="encounter-discard-modal"]');
+    await page.waitForSelector('[data-testid="encounter-discard-modal"] [data-testid="dialog-undo-btn"]');
     const discModalText = await page.locator('[data-testid="encounter-discard-modal"]').innerText();
     if (!discModalText.includes("Obscuring Fog") || !discModalText.includes("Ghoul Minion")) {
       throw new Error(`Encounter discard modal missing expected cards: ${discModalText}`);
@@ -951,6 +956,105 @@ async function main() {
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "15-dunwich-extracurricular.png"), fullPage: true });
     console.log("[E2E] Verified Daniela Reyes #6515017 + Dunwich Legacy Extracurricular Activity tabletop.");
+
+    // 15. Verify Official FFG PDF links in Rules dialog & dialog Undo buttons
+    await page.click('button:has-text("Rules")');
+    await page.waitForSelector('[data-testid="official-ffg-pdfs"]');
+    await page.waitForSelector('[data-testid="rules-dialog"] [data-testid="dialog-undo-btn"]');
+    const ffgLinks = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-testid="official-ffg-pdfs"] a')).map((a) => ({
+        text: a.textContent?.trim() || "",
+        href: a.getAttribute("href") || "",
+      }))
+    );
+    const requiredPdfIds = [
+      "ahc60_learn_to_play_web-1.pdf",
+      "ahc60_rules_reference_eng-compressed.pdf",
+      "Arkham-Grimoire-v1.1_web-1.pdf",
+      "night_of_the_zealot_campaign_guide.pdf",
+      "ahc66_campaign_guide_v6-compressed.pdf",
+      "fantasyflightgames.com/en/products/arkham-horror-the-card-game/",
+    ];
+    for (const needle of requiredPdfIds) {
+      if (!ffgLinks.some((l) => l.href.includes(needle))) {
+        throw new Error(`Missing required FFG link containing "${needle}", got: ${JSON.stringify(ffgLinks)}`);
+      }
+    }
+    await page.screenshot({ path: path.join(SHOT_DIR, "16-rules-ffg-pdfs.png") });
+    await page.click('[data-testid="rules-dialog"] button[aria-label="Close rules reference"]');
+    await page.waitForSelector('[data-testid="rules-dialog"]', { state: "hidden" });
+    console.log("[E2E] Verified Official FFG PDF links and Undo button in Rules dialog.");
+
+    // 16. Verify Acolyte (01169) empty-location spawn chooser + Undo button on Choose Option dialog
+    const mmSpawnSave = JSON.parse(JSON.stringify(gatheringSave));
+    mmSpawnSave.scenario.id = "arkham";
+    mmSpawnSave.scenario.name = "The Midnight Masks";
+    mmSpawnSave.scenario.header = "Scenario II";
+    mmSpawnSave.phase = "mythos";
+    mmSpawnSave.enemies = [];
+    mmSpawnSave.locations = ["01125", "01132", "01134", "01129"].map((code, idx) => ({
+      id: code,
+      card: byCode[code],
+      revealed: code === "01125",
+      clues: code === "01134" ? 2 : 0,
+      doom: 0,
+      shroudModifier: 0,
+      gridRow: idx < 2 ? 0 : 1,
+      gridCol: idx % 2,
+      attachments: [],
+      usedThisGame: false,
+      usedThisTurn: false,
+      usedByInvIds: [],
+    }));
+    mmSpawnSave.investigators[0].locationId = "01125";
+    mmSpawnSave.investigators[1].locationId = "01132";
+    mmSpawnSave.pendingPrompt = {
+      type: "choose_option",
+      id: "e2e_ac_spawn",
+      investigatorId: "inv1",
+      title: "Spawn Location — Acolyte",
+      body: "Acolyte (Spawn — Any empty location). Choose which location to spawn it at:",
+      card: byCode["01169"],
+      purpose: "choose_spawn_location",
+      data: { card: byCode["01169"], invId: "inv1", isCultistDeck: false },
+      continuation: { type: "none" },
+      options: [
+        { id: "01134", label: "Northside (Unrevealed)", description: "Unrevealed · 1 step away" },
+        { id: "01129", label: "Miskatonic University (Unrevealed)", description: "Unrevealed · 1 step away" },
+      ],
+    };
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, mmSpawnSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="choose-option-modal"]');
+    await page.waitForSelector('[data-testid="choose-option-modal"] [data-testid="dialog-undo-btn"]');
+    await page.waitForSelector('[data-testid="choose-option-01134"]');
+    await page.waitForSelector('[data-testid="choose-option-01129"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "17-acolyte-spawn-choice.png") });
+    await page.click('[data-testid="choose-option-01134"]');
+    await page.waitForSelector('[data-testid="location-01134"]');
+    const northTextAfter = await page.locator('[data-testid="location-01134"]').innerText();
+    if (!/Acolyte/i.test(northTextAfter) || !northTextAfter.includes("☠1")) {
+      throw new Error(`Expected Acolyte with 1 doom at Northside (01134), got: ${northTextAfter}`);
+    }
+    console.log("[E2E] Verified Acolyte spawn location choice (Northside +1 doom) and Undo button presence.");
+
+    // Verify Undo actually reverts from a non-skill-test dialog (Card Inspector!)
+    await page.locator('[data-testid="location-01134"] button').first().click();
+    await page.waitForSelector('[data-testid="card-inspector-modal"] [data-testid="dialog-undo-btn"]');
+    const inspUndoEnabled = await page
+      .locator('[data-testid="card-inspector-modal"] [data-testid="dialog-undo-btn"]')
+      .isEnabled();
+    if (!inspUndoEnabled) {
+      throw new Error("Expected Undo button on Card Inspector to be enabled after choosing spawn location.");
+    }
+    await page.click('[data-testid="card-inspector-modal"] [data-testid="dialog-undo-btn"]');
+    await page.waitForSelector('[data-testid="choose-option-modal"]');
+    console.log("[E2E] Verified Undo inside Card Inspector reverted straight back to Acolyte spawn chooser.");
 
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);

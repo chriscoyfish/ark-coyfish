@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, RotateCw, ExternalLink } from "lucide-react";
+import { X, RotateCw, ExternalLink, Undo2 } from "lucide-react";
 import { ArkhamCard } from "@/engine/types";
 import { getCardImageUrl } from "./CardVisual";
 import { ArtDecoCorner, FACTION_THEME, formatArkhamText } from "./ArkhamSymbols";
@@ -9,10 +9,14 @@ import { ArtDecoCorner, FACTION_THEME, formatArkhamText } from "./ArkhamSymbols"
 export function CardInspectorModal({
   card,
   defaultBack = false,
+  canUndo,
+  onUndo,
   onClose,
 }: {
   card: ArkhamCard | null;
   defaultBack?: boolean;
+  canUndo?: boolean;
+  onUndo?: () => void;
   onClose: () => void;
 }) {
   const [showBack, setShowBack] = useState(Boolean(defaultBack));
@@ -54,13 +58,30 @@ export function CardInspectorModal({
         <ArtDecoCorner position="bl" />
         <ArtDecoCorner position="br" />
 
-        <button
-          onClick={onClose}
-          className="absolute right-3.5 top-3.5 z-10 rounded-full border border-[#c9a24b]/40 bg-black/70 p-1.5 text-[#e8d4a2] hover:border-[#e8c675] hover:text-white"
-          aria-label="Close card inspector"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="absolute right-3.5 top-3.5 z-10 flex items-center gap-1.5">
+          {onUndo && (
+            <button
+              type="button"
+              data-testid="dialog-undo-btn"
+              disabled={!canUndo}
+              onClick={() => {
+                onUndo();
+                onClose();
+              }}
+              title="Undo last action"
+              className="inline-flex items-center gap-1 rounded-full border border-[#c9a24b]/45 bg-black/70 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#e8c675] hover:text-white disabled:opacity-40"
+            >
+              <Undo2 className="h-3 w-3" /> Undo
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="rounded-full border border-[#c9a24b]/40 bg-black/70 p-1.5 text-[#e8d4a2] hover:border-[#e8c675] hover:text-white"
+            aria-label="Close card inspector"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
         <div className={`flex shrink-0 flex-col items-center gap-2 ${isLandscape ? "w-full sm:w-72" : "mx-auto w-56 sm:w-64"}`}>
           {imgSrc ? (

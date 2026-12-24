@@ -81,7 +81,8 @@ export default function HomePage() {
       setGameState((prev) => {
         if (!prev) return prev;
         const next = gameReducer(prev, action);
-        setUndoStack((u) => [...u.slice(-19), prev]);
+        if (next === prev) return prev;
+        setUndoStack((u) => [...u.slice(-39), prev]);
         persist(next);
         return next;
       });

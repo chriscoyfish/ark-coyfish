@@ -1397,3 +1397,167 @@ describe("Dunwich Legacy Keywords, Weaknesses & All 8 Scenarios", () => {
     expect(c.investigators[0].deckCardCodes).toContain("02040");
   });
 });
+
+describe("Multi-Candidate Enemy Spawn Location Choice", () => {
+  it("prompts the player to choose among empty locations (no investigators & no enemies) for Acolyte and Wizard of the Order", () => {
+    let s = advanceThroughSetup(makeStandardRolandWendy("arkham", 510));
+    s.enemies = []; // Clear setup Acolyte for deterministic empty-location check
+    // Place Roland at Rivertown (01125), Wendy at Easttown (01132), and a rat at Downtown (01130 or 01131)
+    s.investigators[0].locationId = "01125";
+    s.investigators[1].locationId = "01132";
+    const dt = s.locations.find((l) => l.id === "01130" || l.id === "01131")!;
+    s.enemies.push({
+      uid: "rat_dt",
+      card: getCoreCard("01159"),
+      locationId: dt.id,
+      engagedWith: null,
+      damage: 0,
+      doom: 0,
+      exhausted: false,
+      isWeakness: false,
+      enteredPlayRound: 1,
+    });
+
+    const spawned = spawnEnemyFromCard(s, getCoreCard("01169"), s.investigators[0], {
+      continuation: { type: "none" },
+    });
+    expect(spawned).toBeNull();
+    expect(s.pendingPrompt?.type).toBe("choose_option");
+    if (s.pendingPrompt?.type !== "choose_option") throw new Error("Expected choose_option");
+    expect(s.pendingPrompt.purpose).toBe("choose_spawn_location");
+    const optIds = s.pendingPrompt.options.map((o) => o.id);
+    expect(optIds).not.toContain("01125"); // Roland here
+    expect(optIds).not.toContain("01132"); // Wendy here
+    expect(optIds).not.toContain(dt.id); // Rat here (not empty!)
+    expect(optIds).toContain("01134"); // Northside is empty!
+    expect(optIds.length).toBeGreaterThanOrEqual(2);
+
+    // Choose Northside (01134) -> Acolyte spawns there with 1 doom!
+    s = gameReducer(s, { type: "CHOOSE_OPTION", optionId: "01134" });
+    const ac = s.enemies.find((e) => e.card.canonicalCode === "01169");
+    expect(ac).toBeDefined();
+    expect(ac?.locationId).toBe("01134");
+    expect(ac?.doom).toBe(1);
+
+    // Wizard of the Order (01170) also prompts with Northside excluded now that Acolyte occupies it
+    spawnEnemyFromCard(s, getCoreCard("01170"), s.investigators[0]);
+    expect(s.pendingPrompt?.type).toBe("choose_option");
+    if (s.pendingPrompt?.type === "choose_option") {
+      expect(s.pendingPrompt.options.map((o) => o.id)).not.toContain("01134");
+    }
+  });
+
+  it("spawns Acolyte immediately when 1 empty location exists, and discards when 0 empty locations exist", () => {
+    const s = gameReducer(advanceThroughSetup(makeStandardRolandWendy("torch", 511)), {
+      type: "CHOOSE_ACTIVE_INVESTIGATOR",
+      investigatorId: "inv1",
+    });
+    // Only Study (01111) is in play and both investigators are there -> 0 empty locations -> discarded!
+    const discBefore = s.scenario.encounterDiscard.length;
+    const res0 = spawnEnemyFromCard(s, getCoreCard("01169"), s.investigators[0]);
+    expect(res0).toBeNull();
+    expect(s.pendingPrompt).toBeNull();
+    expect(s.enemies.length).toBe(0);
+    expect(s.scenario.encounterDiscard.length).toBe(discBefore + 1);
+
+    // Add 1 empty location (Hallway 01112) -> spawns directly without prompting!
+    s.locations.push({
+      id: "01112",
+      card: getCoreCard("01112"),
+      revealed: true,
+      clues: 0,
+      doom: 0,
+      shroudModifier: 0,
+      gridRow: 1,
+      gridCol: 1,
+      attachments: [],
+      usedThisGame: false,
+      usedThisTurn: false,
+      usedByInvIds: [],
+    });
+    const res1 = spawnEnemyFromCard(s, getCoreCard("01169"), s.investigators[0]);
+    expect(res1?.locationId).toBe("01112");
+    expect(res1?.doom).toBe(1);
+    expect(s.pendingPrompt).toBeNull();
+  });
+
+  it("prompts on ties for Dunwich Thrall (02086), Lupine Thrall (02095), and Interstellar Traveler (02329)", () => {
+    // 02086 Thrall: tied max clues
+    const s1 = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "campaign",
+        seed: 512,
+      })
+    );
+    for (const l of s1.locations) l.clues = 0;
+    s1.locations[0].clues = 3;
+    s1.locations[1].clues = 3;
+    spawnEnemyFromCard(s1, getDwlCard("02086"), s1.investigators[0]);
+    expect(s1.pendingPrompt?.type).toBe("choose_option");
+    if (s1.pendingPrompt?.type === "choose_option") {
+      expect(s1.pendingPrompt.options.map((o) => o.id).sort()).toEqual([s1.locations[0].id, s1.locations[1].id].sort());
+    }
+
+    // 02095 Lupine Thrall: tied farthest distance from Miskatonic Quad (02048)
+    s1.pendingPrompt = null;
+    spawnEnemyFromCard(s1, getDwlCard("02095"), s1.investigators[0]);
+    const lupinePrompt = s1.pendingPrompt as GameState["pendingPrompt"];
+    expect(lupinePrompt?.type).toBe("choose_option");
+    if (lupinePrompt?.type === "choose_option") {
+      expect(lupinePrompt.options.length).toBeGreaterThanOrEqual(2);
+      expect(lupinePrompt.options.map((o) => o.id)).not.toContain("02048");
+    }
+
+    // 02329 Interstellar Traveler: 2+ Extradimensional locations
+    const s2 = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "lost_in_time_and_space",
+        mode: "standalone",
+        seed: 513,
+      })
+    );
+    s2.locations.push(
+      {
+        id: "02324",
+        card: getDwlCard("02324"),
+        revealed: true,
+        clues: 1,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 1,
+        gridCol: 0,
+        attachments: [],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      },
+      {
+        id: "02325",
+        card: getDwlCard("02325"),
+        revealed: true,
+        clues: 1,
+        doom: 0,
+        shroudModifier: 0,
+        gridRow: 1,
+        gridCol: 2,
+        attachments: [],
+        usedThisGame: false,
+        usedThisTurn: false,
+        usedByInvIds: [],
+      }
+    );
+    spawnEnemyFromCard(s2, getDwlCard("02329"), s2.investigators[0]);
+    expect(s2.pendingPrompt?.type).toBe("choose_option");
+    if (s2.pendingPrompt?.type === "choose_option") {
+      expect(s2.pendingPrompt.options.map((o) => o.id)).toContain("02324");
+      expect(s2.pendingPrompt.options.map((o) => o.id)).toContain("02325");
+    }
+  });
+});

@@ -1,19 +1,112 @@
 "use client";
 
 import { useState } from "react";
-import { X, Search, Layers } from "lucide-react";
+import { X, Search, Layers, FileText, ExternalLink, Undo2 } from "lucide-react";
 import { ArkhamCard, GameState } from "@/engine/types";
 import { getScenarioReferenceLines } from "@/engine/chaosBag";
 import { ArtDecoCorner, ArtDecoDivider, ChaosTokenBadge, formatArkhamText } from "./ArkhamSymbols";
 import { CardThumbnail } from "./CardVisual";
 import rulesExtract from "@/data/rulesExtract.json";
 
+const OFFICIAL_FFG_PDF_LINKS = [
+  {
+    id: "learn-to-play",
+    label: "Learn to Play (Rulebook)",
+    meta: "FFG Official PDF · Revised Core Set",
+    url: "https://cdn.svc.asmodee.net/production-fantasyflightgames/uploads/2026/09/ahc60_learn_to_play_web-1.pdf",
+  },
+  {
+    id: "rules-reference",
+    label: "Rules Reference",
+    meta: "FFG Official PDF · Full Glossary",
+    url: "https://cdn.svc.asmodee.net/production-fantasyflightgames/uploads/2026/09/ahc60_rules_reference_eng-compressed.pdf",
+  },
+  {
+    id: "arkham-grimoire",
+    label: "The Arkham Grimoire (v1.1)",
+    meta: "FFG Official PDF · Living FAQ & Errata",
+    url: "https://cdn.svc.asmodee.net/production-fantasyflightgames/uploads/2026/07/Arkham-Grimoire-v1.1_web-1.pdf",
+  },
+  {
+    id: "notz-campaign",
+    label: "Night of the Zealot",
+    meta: "FFG Official PDF · Campaign Guide",
+    url: "https://cdn.svc.asmodee.net/production-fantasyflightgames/uploads/2026/09/night_of_the_zealot_campaign_guide.pdf",
+  },
+  {
+    id: "dwl-campaign",
+    label: "The Dunwich Legacy",
+    meta: "FFG Official PDF · Campaign Guide",
+    url: "https://cdn.svc.asmodee.net/production-fantasyflightgames/uploads/2026/09/ahc66_campaign_guide_v6-compressed.pdf",
+  },
+  {
+    id: "ffg-support",
+    label: "Official FFG Support Page",
+    meta: "All Rules & Expansions · FFG Website",
+    url: "https://www.fantasyflightgames.com/en/products/arkham-horror-the-card-game/",
+  },
+];
+
+function DialogHeaderActions({
+  canUndo,
+  onUndo,
+  onClose,
+  closeLabel,
+  parchment = false,
+}: {
+  canUndo?: boolean;
+  onUndo?: () => void;
+  onClose: () => void;
+  closeLabel: string;
+  parchment?: boolean;
+}) {
+  return (
+    <div className="absolute right-3.5 top-3.5 z-10 flex items-center gap-1.5">
+      {onUndo && (
+        <button
+          type="button"
+          data-testid="dialog-undo-btn"
+          disabled={!canUndo}
+          onClick={() => {
+            onUndo();
+            onClose();
+          }}
+          title="Undo last action"
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider disabled:opacity-40 ${
+            parchment
+              ? "border-[#78572b]/50 bg-[#e4d4b2] text-[#3a2815] hover:bg-[#d9c59d]"
+              : "border-[#c9a24b]/45 bg-black/65 text-[#f3e3be] hover:border-[#e8c675] hover:text-white"
+          }`}
+        >
+          <Undo2 className="h-3 w-3" /> Undo
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label={closeLabel}
+        className={`rounded-full border p-1 ${
+          parchment
+            ? "border-[#78572b]/50 bg-[#e4d4b2] text-[#3a2815] hover:bg-[#d9c59d]"
+            : "border-[#c9a24b]/40 bg-black/60 text-[#e8d4a2] hover:border-[#e8c675]"
+        }`}
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
 export function EncounterDiscardModal({
   state,
+  canUndo,
+  onUndo,
   onInspect,
   onClose,
 }: {
   state: GameState;
+  canUndo?: boolean;
+  onUndo?: () => void;
   onInspect: (card: ArkhamCard) => void;
   onClose: () => void;
 }) {
@@ -34,14 +127,12 @@ export function EncounterDiscardModal({
         <ArtDecoCorner position="bl" />
         <ArtDecoCorner position="br" />
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close encounter discard pile"
-          className="absolute right-3.5 top-3.5 rounded-full border border-[#c9a24b]/40 bg-black/60 p-1 text-[#e8d4a2] hover:border-[#e8c675]"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <DialogHeaderActions
+          canUndo={canUndo}
+          onUndo={onUndo}
+          onClose={onClose}
+          closeLabel="Close encounter discard pile"
+        />
 
         <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
           <Layers className="h-3.5 w-3.5" /> {state.scenario.name} · Encounter Discard Pile
@@ -98,7 +189,17 @@ export function EncounterDiscardModal({
   );
 }
 
-export function ChaosBagModal({ state, onClose }: { state: GameState; onClose: () => void }) {
+export function ChaosBagModal({
+  state,
+  canUndo,
+  onUndo,
+  onClose,
+}: {
+  state: GameState;
+  canUndo?: boolean;
+  onUndo?: () => void;
+  onClose: () => void;
+}) {
   const refLines = getScenarioReferenceLines(state.scenario.id, state.difficulty);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={onClose}>
@@ -108,9 +209,7 @@ export function ChaosBagModal({ state, onClose }: { state: GameState; onClose: (
         <ArtDecoCorner position="bl" />
         <ArtDecoCorner position="br" />
 
-        <button onClick={onClose} className="absolute right-3.5 top-3.5 rounded-full border border-[#c9a24b]/40 bg-black/60 p-1 text-[#e8d4a2] hover:border-[#e8c675]">
-          <X className="h-4 w-4" />
-        </button>
+        <DialogHeaderActions canUndo={canUndo} onUndo={onUndo} onClose={onClose} closeLabel="Close chaos bag" />
         <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
           {state.scenario.name} · {state.difficulty.toUpperCase()}
         </div>
@@ -134,7 +233,17 @@ export function ChaosBagModal({ state, onClose }: { state: GameState; onClose: (
   );
 }
 
-export function CampaignLogModal({ state, onClose }: { state: GameState; onClose: () => void }) {
+export function CampaignLogModal({
+  state,
+  canUndo,
+  onUndo,
+  onClose,
+}: {
+  state: GameState;
+  canUndo?: boolean;
+  onUndo?: () => void;
+  onClose: () => void;
+}) {
   const cl = state.campaignLog;
   const isDwl = state.campaignId === "dwl";
   const survived = cl.survivedDunwich ?? [];
@@ -143,9 +252,7 @@ export function CampaignLogModal({ state, onClose }: { state: GameState; onClose
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={onClose}>
       <div className="arkham-parchment turn-stage-enter relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6" onClick={(e) => e.stopPropagation()}>
-        <button onClick={onClose} className="absolute right-3.5 top-3.5 rounded-full border border-[#78572b]/50 bg-[#e4d4b2] p-1 text-[#3a2815] hover:bg-[#d9c59d]">
-          <X className="h-4 w-4" />
-        </button>
+        <DialogHeaderActions canUndo={canUndo} onUndo={onUndo} onClose={onClose} closeLabel="Close campaign log" parchment />
         <div className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#78572b]">
           {isDwl ? "The Dunwich Legacy" : "Night of the Zealot"}
         </div>
@@ -227,7 +334,15 @@ export function CampaignLogModal({ state, onClose }: { state: GameState; onClose
   );
 }
 
-export function RulesModal({ onClose }: { onClose: () => void }) {
+export function RulesModal({
+  canUndo,
+  onUndo,
+  onClose,
+}: {
+  canUndo?: boolean;
+  onUndo?: () => void;
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState("");
   const items = (rulesExtract as Array<{ id: string; title: string; text: string }>).filter(
     (r) =>
@@ -237,16 +352,46 @@ export function RulesModal({ onClose }: { onClose: () => void }) {
   );
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="arkham-panel turn-stage-enter relative flex max-h-[82vh] w-full max-w-2xl flex-col rounded-2xl p-6" onClick={(e) => e.stopPropagation()}>
+      <div
+        data-testid="rules-dialog"
+        className="arkham-panel turn-stage-enter relative flex max-h-[86vh] w-full max-w-3xl flex-col rounded-2xl p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
         <ArtDecoCorner position="tl" />
         <ArtDecoCorner position="tr" />
         <ArtDecoCorner position="bl" />
         <ArtDecoCorner position="br" />
 
-        <button onClick={onClose} className="absolute right-3.5 top-3.5 rounded-full border border-[#c9a24b]/40 bg-black/60 p-1 text-[#e8d4a2] hover:border-[#e8c675]">
-          <X className="h-4 w-4" />
-        </button>
+        <DialogHeaderActions canUndo={canUndo} onUndo={onUndo} onClose={onClose} closeLabel="Close rules reference" />
         <h3 className="font-arkham text-2xl text-[#faf0d7]">Rules Reference</h3>
+
+        <div data-testid="official-ffg-pdfs" className="mt-3 rounded-xl border border-[#c9a24b]/35 bg-black/45 p-3">
+          <div className="mb-2 font-display text-[10px] font-bold uppercase tracking-[0.18em] text-[#d9b66b]">
+            Official Fantasy Flight Games PDFs
+          </div>
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+            {OFFICIAL_FFG_PDF_LINKS.map((doc) => (
+              <a
+                key={doc.id}
+                href={doc.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`ffg-pdf-${doc.id}`}
+                className="group flex items-start gap-2 rounded-lg border border-[#c9a24b]/30 bg-[#18130e] px-2.5 py-2 text-left transition hover:border-[#f0cd7e] hover:bg-[#241b12]"
+              >
+                <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#d9af52]" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1 font-arkham text-xs font-semibold leading-tight text-[#f6e7c4] group-hover:text-[#ffe8ab]">
+                    <span className="truncate">{doc.label}</span>
+                    <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-70" />
+                  </div>
+                  <div className="truncate font-mono text-[9px] text-[#a99a7e]">{doc.meta}</div>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+
         <div className="relative mt-3">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#b89a5a]" />
           <input

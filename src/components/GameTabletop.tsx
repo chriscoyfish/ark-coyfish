@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpCircle, Flame, PanelRightOpen, Search, Sparkles } from "lucide-react";
+import { ArrowUpCircle, Flame, PanelRightOpen, Search, Sparkles, Undo2 } from "lucide-react";
 import { ArkhamCard, GameAction, GameState, PhaseId } from "@/engine/types";
 import { getActClueThreshold, getActiveInvestigators, getCurrentAct } from "@/engine/queries";
 import { canAdvanceAct } from "@/engine/helpers";
@@ -217,30 +217,45 @@ export function GameTabletop({
                 : `Your investigators have collected enough clues (${totalClues}/${clueThreshold}) to advance Act ${currentAct.stage}a. Advance now?`}
             </p>
 
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                data-testid="act-ready-dismiss-btn"
-                onClick={() => setDismissedActKey(actReadyKey)}
-                className="rounded-lg border border-[#c9a24b]/45 bg-[#1a150f] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#dfd1b2] hover:border-[#e6c26e]"
-              >
-                Not Yet
-              </button>
-              <button
-                type="button"
-                data-testid="act-ready-advance-btn"
+                data-testid="dialog-undo-btn"
+                disabled={!canUndo}
                 onClick={() => {
                   setDismissedActKey(actReadyKey);
-                  dispatch({
-                    type: "ACTION_ADVANCE_ACT",
-                    investigatorId: state.activeInvestigatorId,
-                  });
+                  onUndo();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/75 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-5 py-2 font-display text-xs font-bold uppercase tracking-widest text-[#e6fff4] shadow hover:brightness-110"
+                title="Undo last action"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9a24b]/50 bg-[#1c160f] px-3.5 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e] disabled:opacity-40"
               >
-                <ArrowUpCircle className="h-4 w-4" />
-                {currentAct.canonicalCode === "01123" ? "Draw Cultist Now!" : "Advance Act Now!"}
+                <Undo2 className="h-3.5 w-3.5 text-[#e4be6a]" /> Undo
               </button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  data-testid="act-ready-dismiss-btn"
+                  onClick={() => setDismissedActKey(actReadyKey)}
+                  className="rounded-lg border border-[#c9a24b]/45 bg-[#1a150f] px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#dfd1b2] hover:border-[#e6c26e]"
+                >
+                  Not Yet
+                </button>
+                <button
+                  type="button"
+                  data-testid="act-ready-advance-btn"
+                  onClick={() => {
+                    setDismissedActKey(actReadyKey);
+                    dispatch({
+                      type: "ACTION_ADVANCE_ACT",
+                      investigatorId: state.activeInvestigatorId,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/75 bg-gradient-to-b from-[#256b52] to-[#123c2d] px-5 py-2 font-display text-xs font-bold uppercase tracking-widest text-[#e6fff4] shadow hover:brightness-110"
+                >
+                  <ArrowUpCircle className="h-4 w-4" />
+                  {currentAct.canonicalCode === "01123" ? "Draw Cultist Now!" : "Advance Act Now!"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -275,8 +290,24 @@ export function GameTabletop({
             <div className="mt-5 h-1.5 w-full overflow-hidden rounded-full bg-black/60">
               <div className="phase-progress-bar h-full w-full bg-gradient-to-r from-[#a97b28] via-[#f0cd7e] to-[#e4be6a]" />
             </div>
-            <div className="mt-2 font-mono text-[10px] uppercase tracking-widest text-[#9e9076]">
-              Click anywhere to continue
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                data-testid="dialog-undo-btn"
+                disabled={!canUndo}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDismissedPhaseEventId(activePhaseBanner.id);
+                  onUndo();
+                }}
+                title="Undo last action"
+                className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/45 bg-[#1c160f] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-[#f3e3be] hover:border-[#f0cd7e] disabled:opacity-40"
+              >
+                <Undo2 className="h-3 w-3 text-[#e4be6a]" /> Undo
+              </button>
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#9e9076]">
+                Click anywhere to continue
+              </span>
             </div>
           </div>
         </div>
@@ -287,14 +318,24 @@ export function GameTabletop({
         key={inspectState ? `${inspectState.card.code}-${inspectState.defaultBack ? "b" : "f"}` : "closed"}
         card={inspectState?.card ?? null}
         defaultBack={inspectState?.defaultBack ?? false}
+        canUndo={canUndo}
+        onUndo={onUndo}
         onClose={() => setInspectState(null)}
       />
-      {openModal === "bag" && <ChaosBagModal state={state} onClose={() => setOpenModal(null)} />}
-      {openModal === "log" && <CampaignLogModal state={state} onClose={() => setOpenModal(null)} />}
-      {openModal === "rules" && <RulesModal onClose={() => setOpenModal(null)} />}
+      {openModal === "bag" && (
+        <ChaosBagModal state={state} canUndo={canUndo} onUndo={onUndo} onClose={() => setOpenModal(null)} />
+      )}
+      {openModal === "log" && (
+        <CampaignLogModal state={state} canUndo={canUndo} onUndo={onUndo} onClose={() => setOpenModal(null)} />
+      )}
+      {openModal === "rules" && (
+        <RulesModal canUndo={canUndo} onUndo={onUndo} onClose={() => setOpenModal(null)} />
+      )}
       {openModal === "encounterDiscard" && (
         <EncounterDiscardModal
           state={state}
+          canUndo={canUndo}
+          onUndo={onUndo}
           onInspect={handleInspect}
           onClose={() => setOpenModal(null)}
         />

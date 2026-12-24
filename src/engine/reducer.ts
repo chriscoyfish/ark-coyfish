@@ -3762,7 +3762,17 @@ function handleOptionChoice(
   data: Record<string, unknown> | undefined,
   continuation?: Continuation
 ): void {
-  if (purpose === "hunting_shadow") {
+  if (purpose === "choose_spawn_location") {
+    const enemyCard = data?.card as CardInstance["card"] | undefined;
+    const inv = getInvestigator(state, String(data?.invId || state.leadInvestigatorId));
+    if (enemyCard) {
+      spawnEnemyFromCard(state, enemyCard, inv, {
+        overrideLocationId: optionId,
+        isCultistDeck: Boolean(data?.isCultistDeck),
+        continuation,
+      });
+    }
+  } else if (purpose === "hunting_shadow") {
     const inv = getInvestigator(state, String(data?.invId));
     if (optionId === "spend_clue" && inv.clues > 0) {
       inv.clues -= 1;
