@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Search, Layers, FileText, ExternalLink, Undo2 } from "lucide-react";
-import { ArkhamCard, GameState } from "@/engine/types";
+import { ArkhamCard, GameState, InvestigatorState } from "@/engine/types";
 import { getScenarioReferenceLines } from "@/engine/chaosBag";
-import { ArtDecoCorner, ArtDecoDivider, ChaosTokenBadge, formatArkhamText } from "./ArkhamSymbols";
+import { ArtDecoCorner, ArtDecoDivider, ChaosTokenBadge, FACTION_THEME, formatArkhamText } from "./ArkhamSymbols";
 import { CardThumbnail } from "./CardVisual";
 import rulesExtract from "@/data/rulesExtract.json";
 
@@ -178,6 +178,230 @@ export function EncounterDiscardModal({
                   <span className="truncate">{entry.card.type_name}</span>
                   {entry.card.traits && (
                     <span className="truncate text-[#8e8068]">{entry.card.traits.split(".")[0]}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function InvestigatorPileModal({
+  inv,
+  initialPile,
+  canUndo,
+  onUndo,
+  onInspect,
+  onClose,
+  suppressEscape = false,
+}: {
+  inv: InvestigatorState;
+  initialPile: "deck" | "discard";
+  canUndo?: boolean;
+  onUndo?: () => void;
+  onInspect: (card: ArkhamCard) => void;
+  onClose: () => void;
+  suppressEscape?: boolean;
+}) {
+  const [pile, setPile] = useState<"deck" | "discard">(initialPile);
+
+  useEffect(() => {
+    if (suppressEscape) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [suppressEscape, onClose]);
+
+  const discard = [...inv.discard].reverse(); // Top of discard pile first
+
+  // Group remaining deck cards by code and sort strictly alphabetically so draw order stays hidden.
+  const deckGroupMap = new Map<string, { card: ArkhamCard; count: number }>();
+  for (const entry of inv.deck) {
+    const existing = deckGroupMap.get(entry.card.code);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      deckGroupMap.set(entry.card.code, { card: entry.card, count: 1 });
+    }
+  }
+  const deckGroups = Array.from(deckGroupMap.values()).sort(
+    (a, b) => a.card.name.localeCompare(b.card.name) || a.card.code.localeCompare(b.card.code)
+  );
+
+  const theme = FACTION_THEME[inv.card.faction_code] || FACTION_THEME.neutral;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        data-testid="investigator-pile-modal"
+        className="arkham-panel turn-stage-enter relative flex max-h-[84vh] w-full max-w-4xl flex-col rounded-2xl p-6"
+        style={{ borderColor: theme.border }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ArtDecoCorner position="tl" />
+        <ArtDecoCorner position="tr" />
+        <ArtDecoCorner position="bl" />
+        <ArtDecoCorner position="br" />
+
+        <DialogHeaderActions
+          canUndo={canUndo}
+          onUndo={onUndo}
+          onClose={onClose}
+          closeLabel="Close investigator pile viewer"
+        />
+
+        <div className="flex items-center gap-2 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-[#d9b66b]">
+          <Layers className="h-3.5 w-3.5" /> {inv.name} · {theme.name}
+        </div>
+        <h3 className="font-arkham mt-1 text-2xl text-[#faf0d7]">
+          {pile === "deck"
+            ? `Remaining Deck (${inv.deck.length} card${inv.deck.length === 1 ? "" : "s"})`
+            : `Discard Pile (${inv.discard.length} card${inv.discard.length === 1 ? "" : "s"})`}
+        </h3>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="inv-pile-tab-deck"
+            onClick={() => setPile("deck")}
+            className={`rounded-lg border px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider transition ${
+              pile === "deck"
+                ? "border-[#e4be6a]/80 bg-gradient-to-b from-[#3d2f18] to-[#21180b] text-[#faf0d7] shadow"
+                : "border-[#c9a24b]/30 bg-black/45 text-[#bcae92] hover:border-[#c9a24b]/60 hover:text-[#faf0d7]"
+            }`}
+          >
+            Remaining Deck ({inv.deck.length})
+          </button>
+          <button
+            type="button"
+            data-testid="inv-pile-tab-discard"
+            onClick={() => setPile("discard")}
+            className={`rounded-lg border px-3 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider transition ${
+              pile === "discard"
+                ? "border-[#e4be6a]/80 bg-gradient-to-b from-[#3d2f18] to-[#21180b] text-[#faf0d7] shadow"
+                : "border-[#c9a24b]/30 bg-black/45 text-[#bcae92] hover:border-[#c9a24b]/60 hover:text-[#faf0d7]"
+            }`}
+          >
+            Discard Pile ({inv.discard.length})
+          </button>
+        </div>
+
+        <p className="mt-2 text-xs italic text-[#bcae92]">
+          {pile === "deck"
+            ? "Sorted alphabetically — deck draw order remains hidden. Click any card to inspect its full details."
+            : "Most recently discarded cards appear first. Click any card to inspect its full details."}
+        </p>
+
+        {pile === "deck" ? (
+          deckGroups.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-[#c9a24b]/25 bg-black/45 p-8 text-center text-sm italic text-[#9e9076]">
+              No cards remaining in {inv.name}&apos;s deck.
+            </div>
+          ) : (
+            <div className="mt-4 grid flex-1 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {deckGroups.map((group) => {
+                const isWeakness =
+                  group.card.subtype_code === "weakness" ||
+                  group.card.subtype_code === "basicweakness";
+                return (
+                  <div
+                    key={group.card.code}
+                    data-testid="inv-deck-card"
+                    className={`flex flex-col gap-1.5 rounded-xl border bg-black/45 p-2 transition hover:border-[#e4be6a] ${
+                      isWeakness ? "border-rose-400/50" : "border-[#c9a24b]/30"
+                    }`}
+                  >
+                    <div className="relative">
+                      <CardThumbnail
+                        card={group.card}
+                        onClick={() => onInspect(group.card)}
+                        className="w-full"
+                      />
+                      {isWeakness && (
+                        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-rose-400/70 bg-rose-950/90 px-1.5 py-0.5 font-display text-[8px] font-bold uppercase tracking-wider text-rose-100">
+                          Weakness
+                        </span>
+                      )}
+                      {group.count > 1 && (
+                        <span
+                          data-testid="inv-deck-qty"
+                          className="pointer-events-none absolute right-1.5 top-1.5 rounded border border-[#e4be6a]/80 bg-black/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#f3e3be]"
+                        >
+                          ×{group.count}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="inv-deck-card-name"
+                      onClick={() => onInspect(group.card)}
+                      className="truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
+                    >
+                      {group.card.name}
+                    </button>
+                    <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-[#bcae92]">
+                      <span className="truncate">{group.card.type_name}</span>
+                      {(group.card.xp ?? 0) > 0 ? (
+                        <span className="shrink-0 text-[#f0cd7e]">XP {group.card.xp}</span>
+                      ) : (
+                        group.card.traits && (
+                          <span className="truncate text-[#8e8068]">
+                            {group.card.traits.split(".")[0]}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : discard.length === 0 ? (
+          <div className="mt-6 rounded-xl border border-[#c9a24b]/25 bg-black/45 p-8 text-center text-sm italic text-[#9e9076]">
+            {inv.name}&apos;s discard pile is currently empty.
+          </div>
+        ) : (
+          <div className="mt-4 grid flex-1 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {discard.map((entry, idx) => (
+              <div
+                key={`${entry.uid}_${idx}`}
+                data-testid="inv-discard-card"
+                className="flex flex-col gap-1.5 rounded-xl border border-[#c9a24b]/30 bg-black/45 p-2 transition hover:border-[#e4be6a]"
+              >
+                <div className="relative">
+                  <CardThumbnail
+                    card={entry.card}
+                    onClick={() => onInspect(entry.card)}
+                    className="w-full"
+                  />
+                  {idx === 0 && (
+                    <span className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-[#e4be6a]/70 bg-black/85 px-1.5 py-0.5 font-display text-[8px] font-bold uppercase tracking-wider text-[#f3e3be]">
+                      Top
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-testid="inv-discard-card-name"
+                  onClick={() => onInspect(entry.card)}
+                  className="truncate text-left font-arkham text-xs font-semibold text-[#f6e7c4] hover:text-[#e4be6a]"
+                >
+                  {entry.card.name}
+                </button>
+                <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-[#bcae92]">
+                  <span className="truncate">{entry.card.type_name}</span>
+                  {entry.card.traits && (
+                    <span className="truncate text-[#8e8068]">
+                      {entry.card.traits.split(".")[0]}
+                    </span>
                   )}
                 </div>
               </div>

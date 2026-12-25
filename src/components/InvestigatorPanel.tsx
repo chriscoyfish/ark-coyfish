@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   Coins,
+  Eye,
   Search,
   Layers,
   Swords,
@@ -53,12 +54,14 @@ export function InvestigatorPanel({
   showAssist,
   dispatch,
   onInspect,
+  onOpenPile,
 }: {
   state: GameState;
   inv: InvestigatorState;
   showAssist: boolean;
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard) => void;
+  onOpenPile: (invId: string, pile: "deck" | "discard") => void;
 }) {
   const isActive = state.phase === "investigation" && state.activeInvestigatorId === inv.id && !inv.eliminated;
   const canAct = isActive && !state.pendingPrompt && !inv.turnEnded && inv.actionsRemaining > 0;
@@ -161,10 +164,28 @@ export function InvestigatorPanel({
             </div>
 
             <h3 className="font-arkham mt-1 truncate text-xl text-[#faf0d7]">{inv.name}</h3>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#bcae92]">
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#bcae92]">
               <span>📍 {loc?.card.name || "?"}</span>
-              <span>· Deck {inv.deck.length}</span>
-              <span>· Disc {inv.discard.length}</span>
+              <button
+                type="button"
+                data-testid={`${inv.id}-deck-btn`}
+                onClick={() => onOpenPile(inv.id, "deck")}
+                title="View remaining cards in deck (sorted alphabetically)"
+                className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/35 bg-black/50 px-1.5 py-0.5 text-[10px] font-medium text-[#e9dfc9] transition hover:border-[#e4be6a] hover:bg-[#2a2010] hover:text-white"
+              >
+                <Layers className="h-3 w-3 text-[#d9af52]" />
+                <span>Deck {inv.deck.length}</span>
+              </button>
+              <button
+                type="button"
+                data-testid={`${inv.id}-discard-btn`}
+                onClick={() => onOpenPile(inv.id, "discard")}
+                title="View discard pile"
+                className="inline-flex items-center gap-1 rounded-md border border-[#c9a24b]/35 bg-black/50 px-1.5 py-0.5 text-[10px] font-medium text-[#e9dfc9] transition hover:border-[#e4be6a] hover:bg-[#2a2010] hover:text-white"
+              >
+                <Eye className="h-3 w-3 text-[#d9af52]" />
+                <span>Discard {inv.discard.length}</span>
+              </button>
               {inv.xp > 0 && <span className="font-bold text-[#f0cd7e]">· {inv.xp} XP</span>}
             </div>
 

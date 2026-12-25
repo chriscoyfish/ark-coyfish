@@ -928,6 +928,16 @@ async function main() {
       mkAtt("ed_1", "01160", ""), // Ghoul Minion (older)
       mkAtt("ed_2", "01168", ""), // Obscuring Fog (newest -> Top!)
     ];
+    // Move 2 cards with distinct names from Roland's deck into his discard pile for Step 13b
+    const inv1Deck = discardSave.investigators[0].deck;
+    const firstDisc = inv1Deck.shift();
+    const secondIdx = inv1Deck.findIndex((c) => c.card.name !== firstDisc.card.name);
+    const secondDisc = secondIdx >= 0 ? inv1Deck.splice(secondIdx, 1)[0] : inv1Deck.shift();
+    discardSave.investigators[0].discard = [firstDisc, secondDisc];
+    const olderDiscCardName = firstDisc.card.name;
+    const topDiscCardName = secondDisc.card.name;
+    const expectedDeckCount = inv1Deck.length;
+
     await page.evaluate((payload) => {
       localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
     }, discardSave);
@@ -958,6 +968,87 @@ async function main() {
     await page.locator('[data-testid="encounter-discard-modal"] button[aria-label="Close encounter discard pile"]').click();
     await page.waitForSelector('[data-testid="encounter-discard-modal"]', { state: "hidden" });
     console.log("[E2E] Verified Encounter Discard Pile viewer (count, newest-first order, card inspect).");
+
+    // 13b. Verify Investigator Remaining Deck & Discard Pile viewer
+    const deckBtnText = await page.locator('[data-testid="inv1-deck-btn"]').innerText();
+    const invDiscBtnText = await page.locator('[data-testid="inv1-discard-btn"]').innerText();
+    if (!deckBtnText.includes(`Deck ${expectedDeckCount}`)) {
+      throw new Error(`Expected inv1-deck-btn to show "Deck ${expectedDeckCount}", got: ${deckBtnText}`);
+    }
+    if (!invDiscBtnText.includes("Discard 2")) {
+      throw new Error(`Expected inv1-discard-btn to show "Discard 2", got: ${invDiscBtnText}`);
+    }
+    await page.click('[data-testid="inv1-deck-btn"]');
+    await page.waitForSelector('[data-testid="investigator-pile-modal"]');
+    await page.waitForSelector('[data-testid="investigator-pile-modal"] [data-testid="dialog-undo-btn"]');
+    const invDeckModalText = await page.locator('[data-testid="investigator-pile-modal"]').innerText();
+    if (!invDeckModalText.includes("Sorted alphabetically")) {
+      throw new Error(`Expected alphabetical notice in investigator-pile-modal, got: ${invDeckModalText}`);
+    }
+    if (/modal/i.test(invDeckModalText)) {
+      throw new Error(`Expected no "modal" wording in investigator-pile-modal, got: ${invDeckModalText}`);
+    }
+    const deckEntries = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('[data-testid="inv-deck-card"]')).map((el) => {
+        const name = el.querySelector('[data-testid="inv-deck-card-name"]')?.textContent?.trim() || "";
+        const qtyRaw = el.querySelector('[data-testid="inv-deck-qty"]')?.textContent?.trim() || "";
+        const qty = qtyRaw.startsWith("×") ? Number(qtyRaw.slice(1)) : 1;
+        return { name, qty };
+      });
+    });
+    for (let i = 0; i < deckEntries.length - 1; i++) {
+      if (deckEntries[i].name.localeCompare(deckEntries[i + 1].name) > 0) {
+        throw new Error(`Expected remaining deck cards sorted alphabetically, found "${deckEntries[i].name}" before "${deckEntries[i + 1].name}"`);
+      }
+    }
+    const totalShownDeck = deckEntries.reduce((s, e) => s + e.qty, 0);
+    if (totalShownDeck !== expectedDeckCount) {
+      throw new Error(`Expected remaining deck total ${expectedDeckCount}, got ${totalShownDeck}`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "18-inv-deck-viewer.png") });
+    // Inspect first card in deck & verify CardInspectorModal stacks above InvestigatorPileModal
+    await page.locator('[data-testid="inv-deck-card-name"]').first().click();
+    await page.waitForSelector('[data-testid="card-inspector-img"]');
+    const zCheck = await page.evaluate(() => {
+      const insp = document.querySelector('[data-testid="card-inspector-modal"]');
+      const pileBackdrop = document.querySelector('[data-testid="investigator-pile-modal"]')?.parentElement;
+      return {
+        inspZ: insp ? Number(getComputedStyle(insp).zIndex) : 0,
+        pileZ: pileBackdrop ? Number(getComputedStyle(pileBackdrop).zIndex) : 0,
+      };
+    });
+    if (!(zCheck.inspZ > zCheck.pileZ)) {
+      throw new Error(`Expected CardInspectorModal z-index (${zCheck.inspZ}) > InvestigatorPileModal z-index (${zCheck.pileZ})`);
+    }
+    // Escape closes inspector only, keeping pile dialog open
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="card-inspector-modal"]', { state: "hidden" });
+    await page.waitForSelector('[data-testid="investigator-pile-modal"]');
+    // Switch to Discard Pile tab and verify newest-first order + Top badge
+    await page.click('[data-testid="inv-pile-tab-discard"]');
+    const firstDiscardCardText = await page.locator('[data-testid="inv-discard-card"]').first().innerText();
+    if (!/\bTop\b/i.test(firstDiscardCardText) || !firstDiscardCardText.includes(topDiscCardName)) {
+      throw new Error(`Expected top discard card "${topDiscCardName}" with Top badge, got: ${firstDiscardCardText}`);
+    }
+    const invDiscardModalText = await page.locator('[data-testid="investigator-pile-modal"]').innerText();
+    if (olderDiscCardName !== topDiscCardName && invDiscardModalText.indexOf(topDiscCardName) > invDiscardModalText.indexOf(olderDiscCardName)) {
+      throw new Error(`Expected newest discard "${topDiscCardName}" before older "${olderDiscCardName}"`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "19-inv-discard-viewer.png") });
+    await page.click('[data-testid="investigator-pile-modal"] button[aria-label="Close investigator pile viewer"]');
+    await page.waitForSelector('[data-testid="investigator-pile-modal"]', { state: "hidden" });
+    // Direct click on Discard button opens straight onto Discard Pile tab
+    await page.click('[data-testid="inv1-discard-btn"]');
+    await page.waitForSelector('[data-testid="investigator-pile-modal"]');
+    const directDiscText = await page.locator('[data-testid="investigator-pile-modal"]').innerText();
+    if (!directDiscText.includes("Discard Pile (2 cards)")) {
+      throw new Error(`Expected direct Discard button to open "Discard Pile (2 cards)", got: ${directDiscText}`);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="investigator-pile-modal"]', { state: "hidden" });
+    console.log(`[E2E] Verified Investigator Remaining Deck (alphabetical, ${totalShownDeck} cards) & Discard Pile (${topDiscCardName} on top) viewers.`);
 
     // 14. Verify Popular Decks + Requested Deck #6515017 (Daniela Reyes) + Dunwich Legacy (Extracurricular Activity)
     await page.evaluate(() => localStorage.clear());

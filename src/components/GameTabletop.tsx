@@ -13,7 +13,13 @@ import { GameLog } from "./GameLog";
 import { PromptOverlay } from "./PromptModals";
 import { CardInspectorModal } from "./CardInspectorModal";
 import { CardThumbnail, getCardImageUrl, prefetchCardImages } from "./CardVisual";
-import { CampaignLogModal, ChaosBagModal, EncounterDiscardModal, RulesModal } from "./ReferenceModals";
+import {
+  CampaignLogModal,
+  ChaosBagModal,
+  EncounterDiscardModal,
+  InvestigatorPileModal,
+  RulesModal,
+} from "./ReferenceModals";
 import { ArtDecoCorner, ClueChit, SkullTokenSvg, toRoman } from "./ArkhamSymbols";
 
 function PhaseEmblem({ phase }: { phase: PhaseId }) {
@@ -40,6 +46,7 @@ export function GameTabletop({
   const [showAssist, setShowAssist] = useState(false);
   const [showChronicle, setShowChronicle] = useState(false);
   const [openModal, setOpenModal] = useState<"bag" | "log" | "rules" | "encounterDiscard" | null>(null);
+  const [openInvPile, setOpenInvPile] = useState<{ invId: string; pile: "deck" | "discard" } | null>(null);
   const [dismissedPhaseEventId, setDismissedPhaseEventId] = useState<number>(
     () => state.phaseEvents?.[state.phaseEvents.length - 1]?.id ?? 0
   );
@@ -79,6 +86,9 @@ export function GameTabletop({
   }, [state.locations, state.scenario.agendaDeck, state.scenario.agendaIndex, state.scenario.actDeck, state.scenario.actIndex, state.scenario.referenceCard, state.scenario.setAsideCards]);
 
   const currentAct = getCurrentAct(state);
+  const openPileInv = openInvPile
+    ? state.investigators.find((i) => i.id === openInvPile.invId) ?? null
+    : null;
   const actCheck = canAdvanceAct(state);
   const clueThreshold = getActClueThreshold(state);
   const totalClues = getActiveInvestigators(state).reduce((s, i) => s + i.clues, 0);
@@ -166,6 +176,7 @@ export function GameTabletop({
             showAssist={showAssist}
             dispatch={dispatch}
             onInspect={handleInspect}
+            onOpenPile={(invId, pile) => setOpenInvPile({ invId, pile })}
           />
         ))}
       </div>
@@ -314,14 +325,6 @@ export function GameTabletop({
       )}
 
       {/* Reference / Inspector Modals */}
-      <CardInspectorModal
-        key={inspectState ? `${inspectState.card.code}-${inspectState.defaultBack ? "b" : "f"}` : "closed"}
-        card={inspectState?.card ?? null}
-        defaultBack={inspectState?.defaultBack ?? false}
-        canUndo={canUndo}
-        onUndo={onUndo}
-        onClose={() => setInspectState(null)}
-      />
       {openModal === "bag" && (
         <ChaosBagModal state={state} canUndo={canUndo} onUndo={onUndo} onClose={() => setOpenModal(null)} />
       )}
@@ -340,6 +343,26 @@ export function GameTabletop({
           onClose={() => setOpenModal(null)}
         />
       )}
+      {openInvPile && openPileInv && (
+        <InvestigatorPileModal
+          key={`${openInvPile.invId}-${openInvPile.pile}`}
+          inv={openPileInv}
+          initialPile={openInvPile.pile}
+          canUndo={canUndo}
+          onUndo={onUndo}
+          onInspect={handleInspect}
+          suppressEscape={Boolean(inspectState)}
+          onClose={() => setOpenInvPile(null)}
+        />
+      )}
+      <CardInspectorModal
+        key={inspectState ? `${inspectState.card.code}-${inspectState.defaultBack ? "b" : "f"}` : "closed"}
+        card={inspectState?.card ?? null}
+        defaultBack={inspectState?.defaultBack ?? false}
+        canUndo={canUndo}
+        onUndo={onUndo}
+        onClose={() => setInspectState(null)}
+      />
     </div>
   );
 }
