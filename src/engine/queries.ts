@@ -39,11 +39,16 @@ export function getPlayerOrder(state: GameState): string[] {
 
 export function getLocationSymbol(state: GameState, loc: LocationInstance): LocationSymbol {
   const topo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
-  if (!topo) return "circle";
-  if (!loc.revealed && topo.unrevealedSymbol) return topo.unrevealedSymbol;
+  if (!topo) return "none";
+  if (!loc.revealed && topo.unrevealedSymbol !== undefined) return topo.unrevealedSymbol;
   return topo.symbol;
 }
 
+/**
+ * Strictly directed (one-way aware) outgoing connections from `loc` to other locations in play.
+ * A connection from A -> B does NOT imply B -> A unless B also connects to A via its own printed
+ * symbols, revealed connection text, or explicit dynamicConnections.
+ */
 export function getLocationConnections(state: GameState, loc: LocationInstance): string[] {
   // Essex County Express: linear left/right train car adjacency by gridCol
   if (state.scenario.id === "essex_county_express") {
@@ -56,25 +61,31 @@ export function getLocationConnections(state: GameState, loc: LocationInstance):
   }
 
   const topo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[loc.id];
-  const result: string[] = [...(loc.dynamicConnections ?? [])];
-  const symbols = topo ? (!loc.revealed && topo.unrevealedConnections ? topo.unrevealedConnections : topo.connections) : [];
+  const result: string[] = [];
+  for (const dynId of loc.dynamicConnections ?? []) {
+    if (dynId !== loc.id && state.locations.some((l) => l.id === dynId)) {
+      result.push(dynId);
+    }
+  }
+  const symbols = topo
+    ? !loc.revealed && topo.unrevealedConnections !== undefined
+      ? topo.unrevealedConnections
+      : topo.connections
+    : [];
 
   for (const other of state.locations) {
     if (other.id === loc.id) continue;
     const otherSym = getLocationSymbol(state, other);
-    const otherTopo = ALL_SCENARIO_LOCATIONS[state.scenario.id]?.[other.id];
-    const bySymbol = symbols.includes(otherSym);
-    const byId = Boolean(topo?.connectedIds?.includes(other.id) || otherTopo?.connectedIds?.includes(loc.id));
-    const byDynamic = Boolean(other.dynamicConnections?.includes(loc.id));
+    const bySymbol = otherSym !== "none" && symbols.includes(otherSym);
+    // Card-text outgoing connections (e.g. Base of the Hill -> Diverging Path, Museum Halls -> Exhibit Hall)
+    // appear on the revealed face of `loc`.
+    const byId = Boolean(loc.revealed && topo?.connectedIds?.includes(other.id));
     const byTrait = Boolean(
-      topo?.connectedToTrait &&
-      (other.card.traits || "").toLowerCase().includes(topo.connectedToTrait.toLowerCase())
+      loc.revealed &&
+        topo?.connectedToTrait &&
+        (other.card.traits || "").toLowerCase().includes(topo.connectedToTrait.toLowerCase())
     );
-    const byOtherTrait = Boolean(
-      otherTopo?.connectedToTrait &&
-      (loc.card.traits || "").toLowerCase().includes(otherTopo.connectedToTrait.toLowerCase())
-    );
-    if (bySymbol || byId || byDynamic || byTrait || byOtherTrait) {
+    if (bySymbol || byId || byTrait) {
       result.push(other.id);
     }
   }

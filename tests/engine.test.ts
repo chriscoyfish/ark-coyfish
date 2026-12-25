@@ -17,6 +17,7 @@ import {
 import {
   getEffectiveSkill,
   getLocationConnections,
+  getLocationSymbol,
   getLocationDisplayCards,
   getMoveTargets,
   getSlotConflicts,
@@ -1559,5 +1560,159 @@ describe("Multi-Candidate Enemy Spawn Location Choice", () => {
       expect(s2.pendingPrompt.options.map((o) => o.id)).toContain("02324");
       expect(s2.pendingPrompt.options.map((o) => o.id)).toContain("02325");
     }
+  });
+
+  it("matches official printed location symbols and enforces directed one-way connections", () => {
+    // 1. Night of the Zealot official symbols (Study = circle, Your House = squiggle, Main Path = squiggle, unrev Woods = square)
+    const g0 = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "torch",
+        mode: "standalone",
+        seed: 601,
+      })
+    );
+    expect(getLocationSymbol(g0, g0.locations.find((l) => l.id === "01111")!)).toBe("circle");
+
+    const mm = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "arkham",
+        mode: "standalone",
+        seed: 602,
+      })
+    );
+    const yourHouse = mm.locations.find((l) => l.id === "01124") ?? {
+      id: "01124",
+      card: getCoreCard("01124"),
+      revealed: true,
+      clues: 0,
+      doom: 0,
+      shroudModifier: 0,
+      gridRow: 2,
+      gridCol: 2,
+      attachments: [],
+      usedThisGame: false,
+      usedThisTurn: false,
+      usedByInvIds: [],
+    };
+    if (!mm.locations.some((l) => l.id === "01124")) mm.locations.push(yourHouse);
+    expect(getLocationSymbol(mm, yourHouse)).toBe("squiggle");
+    expect(getLocationConnections(mm, mm.locations.find((l) => l.id === "01125")!)).toContain("01124");
+
+    const dev = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "tentacles",
+        mode: "standalone",
+        seed: 603,
+      })
+    );
+    const mainPath = dev.locations.find((l) => l.id === "01149")!;
+    expect(getLocationSymbol(dev, mainPath)).toBe("squiggle");
+    const firstWoods = dev.locations.find((l) => l.id !== "01149")!;
+    expect(getLocationSymbol(dev, firstWoods)).toBe("square");
+
+    // 2. Dunwich: Extracurricular Activity official symbols & Humanities NOT connected to Student Union
+    const ea = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "standalone",
+        seed: 604,
+      })
+    );
+    expect(getLocationSymbol(ea, ea.locations.find((l) => l.id === "02048")!)).toBe("plus");
+    const hum = ea.locations.find((l) => l.id === "02049")!;
+    expect(getLocationConnections(ea, hum)).not.toContain("02051");
+
+    // 3. Dunwich: Blood on the Altar (Village Commons connects ONLY to Bishop's Brook / Church / Schoolhouse)
+    const bota = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "blood_on_the_altar",
+        mode: "standalone",
+        seed: 605,
+      })
+    );
+    const commons = bota.locations.find((l) => l.id === "02201")!;
+    expect(getLocationSymbol(bota, commons)).toBe("plus");
+    const commonsConns = getLocationConnections(bota, commons);
+    expect(commonsConns.every((id) => ["02202", "02203", "02208", "02209", "02212", "02213"].includes(id))).toBe(true);
+
+    // 4. Dunwich: Lost in Time and Space — authentic directed one-way connections
+    const lts = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "lost_in_time_and_space",
+        mode: "standalone",
+        seed: 606,
+      })
+    );
+    const mkExtra = (code: string, row: number, col: number) => ({
+      id: code,
+      card: getDwlCard(code),
+      revealed: true,
+      clues: 1,
+      doom: 0,
+      shroudModifier: 0,
+      gridRow: row,
+      gridCol: col,
+      attachments: [],
+      usedThisGame: false,
+      usedThisTurn: false,
+      usedByInvIds: [],
+    });
+    lts.locations.push(mkExtra("02324", 1, 0), mkExtra("02325", 1, 2), mkExtra("02322", 0, 2));
+    const another = lts.locations.find((l) => l.id === "02320")!;
+    const tearSpace = lts.locations.find((l) => l.id === "02324")!;
+    const prismatic = lts.locations.find((l) => l.id === "02325")!;
+    const tearTime = lts.locations.find((l) => l.id === "02322")!;
+
+    // Another Dimension -> Tear Through Space & Prismatic Cascade (one-way!)
+    expect(getLocationConnections(lts, another).sort()).toEqual(["02324", "02325"]);
+    expect(getLocationConnections(lts, tearSpace)).toEqual(["02325"]); // NOT back to 02320!
+    expect(getLocationConnections(lts, prismatic)).toEqual(["02324"]); // NOT back to 02320!
+    // Tear Through Time -> Another Dimension (one-way!)
+    expect(getLocationConnections(lts, tearTime)).toEqual(["02320"]);
+    expect(getMoveTargets(lts, tearSpace.id, lts.investigators[0]).map((l) => l.id)).toEqual(["02325"]);
+    expect(shortestPathDistance(lts, tearSpace.id, another.id).distance).toBe(Infinity);
+    expect(shortestPathDistance(lts, another.id, tearSpace.id).distance).toBe(1);
+
+    // 5. Dunwich: Where Doom Awaits — Base of the Hill -> unrevealed Diverging Path is one-way until revealed
+    const wda = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        deck2: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        difficulty: "standard",
+        startScenarioId: "where_doom_awaits",
+        mode: "standalone",
+        seed: 607,
+      })
+    );
+    const baseHill = wda.locations.find((l) => l.id === "02282")!;
+    const divPath = {
+      ...mkExtra("02285", 2, 0),
+      revealed: false,
+    };
+    wda.locations.push(divPath);
+    expect(getLocationSymbol(wda, divPath)).toBe("none");
+    expect(getLocationConnections(wda, baseHill)).toContain("02285");
+    expect(getLocationConnections(wda, divPath)).toEqual([]); // one-way while unrevealed!
+    divPath.revealed = true;
+    expect(getLocationSymbol(wda, divPath)).toBe("plus");
+    expect(getLocationConnections(wda, divPath)).toContain("02282"); // two-way once revealed!
   });
 });

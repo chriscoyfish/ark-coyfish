@@ -960,6 +960,7 @@ export function putExtradimensionalLocationIntoPlay(
 ): LocationInstance {
   const existing = state.locations.find((l) => l.id === card.code);
   if (existing) return existing;
+  const topo = ALL_SCENARIO_LOCATIONS.lost_in_time_and_space?.[card.code];
   const col = state.scenario.dynamicGridNextCol ?? 3;
   state.scenario.dynamicGridNextCol = col + 1;
   const loc: LocationInstance = {
@@ -969,21 +970,16 @@ export function putExtradimensionalLocationIntoPlay(
     clues: card.clues_fixed ? (card.clues ?? 0) : (card.clues ?? 0) * state.investigators.length,
     doom: 0,
     shroudModifier: 0,
-    gridRow: 2,
-    gridCol: col % 4,
+    gridRow: topo ? topo.gridRow : 2,
+    gridCol: topo ? topo.gridCol : col % 4,
     attachments: [],
     usedThisGame: false,
     usedThisTurn: false,
     usedByInvIds: [],
-    dynamicConnections: ["02320"],
+    dynamicConnections: [],
   };
   state.locations.push(loc);
-  const another = getLocation(state, "02320");
-  if (another) {
-    if (!another.dynamicConnections) another.dynamicConnections = [];
-    if (!another.dynamicConnections.includes(loc.id)) another.dynamicConnections.push(loc.id);
-  }
-  addLog(state, "mythos", `${card.name} materializes, connected to Another Dimension!`);
+  addLog(state, "mythos", `${card.name} materializes in the shifting void!`);
   return loc;
 }
 

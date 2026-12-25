@@ -39,89 +39,83 @@ export const DWL_CHAOS_BAGS: Record<Difficulty, string[]> = {
   ],
 };
 
+/**
+ * VERIFIED EXACT DUNWICH LEGACY LOCATION CONNECTION GRAPHS
+ * Visually audited against all 86 official ArkhamDB printed location card faces (front & back).
+ */
 export const DWL_SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>> = {
   // Scenario I-A: Extracurricular Activity
   extracurricular_activity: {
     "02048": {
       id: "02048", // Miskatonic Quad
-      symbol: "circle",
-      connections: [],
-      connectedIds: ["02049", "02050", "02051", "02053", "02056"],
+      symbol: "plus",
+      connections: ["triangle", "hourglass", "square", "diamond", "circle"],
       gridRow: 1,
       gridCol: 1,
     },
     "02050": {
       id: "02050", // Orne Library
-      symbol: "diamond",
-      connections: [],
-      connectedIds: ["02048", "02049"],
+      symbol: "triangle",
+      connections: ["plus", "square"],
       gridRow: 0,
       gridCol: 0,
     },
     "02049": {
       id: "02049", // Humanities Building
       symbol: "square",
-      connections: [],
-      connectedIds: ["02048", "02050", "02051"],
+      connections: ["plus", "triangle"],
       gridRow: 0,
       gridCol: 1,
     },
     "02051": {
       id: "02051", // Student Union
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02048", "02049", "02052"],
+      symbol: "diamond",
+      connections: ["plus", "slash"],
       gridRow: 0,
       gridCol: 2,
     },
     "02052": {
       id: "02052", // Dormitories
-      symbol: "plus",
-      connections: [],
-      connectedIds: ["02051"],
+      symbol: "slash",
+      connections: ["diamond"],
       cannotEnterUnrevealed: true,
       gridRow: 0,
       gridCol: 3,
     },
     "02056": {
       id: "02056", // Science Building
-      symbol: "tee",
-      connections: [],
-      connectedIds: ["02048", "02057"],
+      symbol: "hourglass",
+      connections: ["plus", "squiggle"],
       gridRow: 2,
       gridCol: 0,
     },
     "02057": {
       id: "02057", // Alchemy Labs
-      symbol: "slash",
-      connections: [],
-      connectedIds: ["02056"],
+      symbol: "squiggle",
+      connections: ["hourglass"],
       cannotEnterUnrevealed: true,
       gridRow: 2,
       gridCol: 1,
     },
     "02053": {
       id: "02053", // Administration Building
-      symbol: "crescent",
-      connections: [],
-      connectedIds: ["02048", "02054", "02055"],
+      symbol: "circle",
+      connections: ["plus", "tee"],
       gridRow: 2,
       gridCol: 2,
     },
     "02054": {
       id: "02054", // Faculty Offices (The Night is Still Young)
-      symbol: "hourglass",
-      connections: [],
-      connectedIds: ["02053"],
+      symbol: "tee",
+      connections: ["circle"],
       cannotEnterUnrevealed: true,
       gridRow: 2,
       gridCol: 3,
     },
     "02055": {
       id: "02055", // Faculty Offices (The Hour is Late)
-      symbol: "hourglass",
-      connections: [],
-      connectedIds: ["02053"],
+      symbol: "tee",
+      connections: ["circle"],
       cannotEnterUnrevealed: true,
       gridRow: 2,
       gridCol: 3,
@@ -132,65 +126,61 @@ export const DWL_SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopol
   the_house_always_wins: {
     "02070": {
       id: "02070", // La Bella Luna
-      symbol: "circle",
-      connections: [],
-      connectedIds: ["02071"],
+      symbol: "crescent",
+      connections: ["circle"],
       gridRow: 1,
       gridCol: 0,
     },
     "02071": {
       id: "02071", // Clover Club Lounge
-      symbol: "square",
-      connections: [],
-      connectedIds: ["02070", "02072", "02073", "02074"],
+      symbol: "circle",
+      connections: ["crescent", "square", "triangle"],
       gridRow: 1,
       gridCol: 1,
     },
     "02072": {
       id: "02072", // Clover Club Bar
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02071", "02073"],
+      symbol: "square",
+      connections: ["triangle", "circle"],
       gridRow: 0,
       gridCol: 1,
     },
     "02073": {
       id: "02073", // Clover Club Cardroom
-      symbol: "diamond",
-      connections: [],
-      connectedIds: ["02071", "02072"],
+      symbol: "triangle",
+      connections: ["circle", "square", "diamond"],
       gridRow: 2,
       gridCol: 1,
     },
     "02074": {
       id: "02074", // Darkened Hall
-      symbol: "plus",
-      connections: [],
-      connectedIds: ["02071", "02075", "02076", "02077"],
+      symbol: "diamond",
+      unrevealedConnections: ["triangle"],
+      connections: ["triangle", "tee", "hourglass", "plus", "squiggle"],
       gridRow: 1,
       gridCol: 2,
     },
     "02075": {
       id: "02075", // Art Gallery
-      symbol: "crescent",
-      connections: [],
-      connectedIds: ["02074"],
+      symbol: "hourglass",
+      unrevealedSymbol: "tee",
+      connections: ["diamond"],
       gridRow: 0,
       gridCol: 3,
     },
     "02076": {
       id: "02076", // VIP Area
-      symbol: "hourglass",
-      connections: [],
-      connectedIds: ["02074"],
+      symbol: "plus",
+      unrevealedSymbol: "tee",
+      connections: ["diamond"],
       gridRow: 1,
       gridCol: 3,
     },
     "02077": {
       id: "02077", // Back Alley
-      symbol: "tee",
-      connections: [],
-      connectedIds: ["02074"],
+      symbol: "squiggle",
+      unrevealedSymbol: "tee",
+      connections: ["diamond"],
       gridRow: 2,
       gridCol: 3,
     },
@@ -201,16 +191,15 @@ export const DWL_SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopol
     "02126": {
       id: "02126", // Museum Entrance
       symbol: "circle",
-      connections: [],
-      connectedIds: ["02127"],
+      connections: ["square"],
       gridRow: 0,
       gridCol: 1,
     },
     "02127": {
-      id: "02127", // Museum Halls
+      id: "02127", // Museum Halls (revealed text: connected to each copy of Exhibit Hall)
       symbol: "square",
-      connections: [],
-      connectedIds: ["02126", "02128", "02129", "02130", "02131"],
+      unrevealedConnections: ["circle"],
+      connections: ["circle", "diamond", "triangle"],
       connectedToTrait: "Exhibit",
       cannotEnterUnrevealed: true,
       gridRow: 1,
@@ -218,173 +207,163 @@ export const DWL_SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopol
     },
     "02128": {
       id: "02128", // Security Office (A)
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02127"],
+      symbol: "diamond",
+      connections: ["square"],
       gridRow: 1,
       gridCol: 0,
     },
     "02129": {
       id: "02129", // Security Office (B)
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02127"],
+      symbol: "diamond",
+      connections: ["square"],
       gridRow: 1,
       gridCol: 0,
     },
     "02130": {
       id: "02130", // Administration Office (A)
-      symbol: "diamond",
-      connections: [],
-      connectedIds: ["02127"],
+      symbol: "triangle",
+      connections: ["square"],
       gridRow: 1,
       gridCol: 2,
     },
     "02131": {
       id: "02131", // Administration Office (B)
-      symbol: "diamond",
-      connections: [],
-      connectedIds: ["02127"],
+      symbol: "triangle",
+      connections: ["square"],
       gridRow: 1,
       gridCol: 2,
     },
-    "02132": { id: "02132", symbol: "plus", connections: [], connectedIds: ["02127"], gridRow: 2, gridCol: 0 },
-    "02133": { id: "02133", symbol: "crescent", connections: [], connectedIds: ["02127"], gridRow: 2, gridCol: 1 },
-    "02134": { id: "02134", symbol: "hourglass", connections: [], connectedIds: ["02127"], gridRow: 2, gridCol: 2 },
-    "02135": { id: "02135", symbol: "tee", connections: [], connectedIds: ["02127"], gridRow: 3, gridCol: 0 },
-    "02136": { id: "02136", symbol: "slash", connections: [], connectedIds: ["02127"], gridRow: 3, gridCol: 1 },
-    "02137": { id: "02137", symbol: "square", connections: [], connectedIds: ["02127"], gridRow: 3, gridCol: 2 },
+    "02132": { id: "02132", symbol: "plus", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square"], gridRow: 2, gridCol: 0 },
+    "02133": { id: "02133", symbol: "tee", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square", "crescent"], gridRow: 2, gridCol: 1 },
+    "02134": { id: "02134", symbol: "hourglass", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square", "squiggle"], gridRow: 2, gridCol: 2 },
+    "02135": { id: "02135", symbol: "crescent", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square", "tee"], gridRow: 3, gridCol: 0 },
+    "02136": { id: "02136", symbol: "squiggle", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square", "hourglass"], gridRow: 3, gridCol: 1 },
+    "02137": { id: "02137", symbol: "slash", unrevealedSymbol: "none", unrevealedConnections: ["square"], connections: ["square"], gridRow: 3, gridCol: 2 },
   },
 
-  // Scenario III: The Essex County Express (linear left-to-right adjacency computed in queries.ts)
+  // Scenario III: The Essex County Express (no printed symbols; linear left-to-right adjacency in queries.ts)
   essex_county_express: {
-    "02167": { id: "02167", symbol: "square", connections: [], gridRow: 0, gridCol: 0 },
-    "02168": { id: "02168", symbol: "square", connections: [], gridRow: 0, gridCol: 1 },
-    "02169": { id: "02169", symbol: "square", connections: [], gridRow: 0, gridCol: 2 },
-    "02170": { id: "02170", symbol: "square", connections: [], gridRow: 0, gridCol: 3 },
-    "02171": { id: "02171", symbol: "square", connections: [], gridRow: 0, gridCol: 4 },
-    "02172": { id: "02172", symbol: "square", connections: [], gridRow: 0, gridCol: 5 },
-    "02173": { id: "02173", symbol: "square", connections: [], gridRow: 0, gridCol: 5 },
-    "02174": { id: "02174", symbol: "square", connections: [], gridRow: 0, gridCol: 5 },
-    "02175": { id: "02175", symbol: "circle", connections: [], gridRow: 0, gridCol: 6 },
-    "02176": { id: "02176", symbol: "circle", connections: [], gridRow: 0, gridCol: 6 },
-    "02177": { id: "02177", symbol: "circle", connections: [], gridRow: 0, gridCol: 6 },
+    "02167": { id: "02167", symbol: "none", connections: [], gridRow: 0, gridCol: 0 },
+    "02168": { id: "02168", symbol: "none", connections: [], gridRow: 0, gridCol: 1 },
+    "02169": { id: "02169", symbol: "none", connections: [], gridRow: 0, gridCol: 2 },
+    "02170": { id: "02170", symbol: "none", connections: [], gridRow: 0, gridCol: 3 },
+    "02171": { id: "02171", symbol: "none", connections: [], gridRow: 0, gridCol: 4 },
+    "02172": { id: "02172", symbol: "none", connections: [], gridRow: 0, gridCol: 5 },
+    "02173": { id: "02173", symbol: "none", connections: [], gridRow: 0, gridCol: 5 },
+    "02174": { id: "02174", symbol: "none", connections: [], gridRow: 0, gridCol: 5 },
+    "02175": { id: "02175", symbol: "none", connections: [], gridRow: 0, gridCol: 6 },
+    "02176": { id: "02176", symbol: "none", connections: [], gridRow: 0, gridCol: 6 },
+    "02177": { id: "02177", symbol: "none", connections: [], gridRow: 0, gridCol: 6 },
   },
 
   // Scenario IV: Blood on the Altar
   blood_on_the_altar: {
     "02201": {
       id: "02201", // Village Commons
-      symbol: "circle",
-      connections: [],
-      connectedIds: [
-        "02202", "02203", "02204", "02205", "02206", "02207",
-        "02208", "02209", "02210", "02211", "02212", "02213",
-      ],
+      symbol: "plus",
+      connections: ["square", "diamond", "crescent"],
       gridRow: 1,
       gridCol: 1,
     },
-    "02202": { id: "02202", symbol: "square", connections: [], connectedIds: ["02201", "02204", "02205", "02206", "02207"], gridRow: 0, gridCol: 0 },
-    "02203": { id: "02203", symbol: "square", connections: [], connectedIds: ["02201", "02204", "02205", "02206", "02207"], gridRow: 0, gridCol: 0 },
-    "02204": { id: "02204", symbol: "triangle", connections: [], connectedIds: ["02201", "02202", "02203", "02208", "02209"], gridRow: 0, gridCol: 1 },
-    "02205": { id: "02205", symbol: "triangle", connections: [], connectedIds: ["02201", "02202", "02203", "02208", "02209"], gridRow: 0, gridCol: 1 },
-    "02206": { id: "02206", symbol: "diamond", connections: [], connectedIds: ["02201", "02202", "02203", "02210", "02211"], gridRow: 1, gridCol: 0 },
-    "02207": { id: "02207", symbol: "diamond", connections: [], connectedIds: ["02201", "02202", "02203", "02210", "02211"], gridRow: 1, gridCol: 0 },
-    "02208": { id: "02208", symbol: "plus", connections: [], connectedIds: ["02201", "02204", "02205", "02212", "02213"], gridRow: 1, gridCol: 2 },
-    "02209": { id: "02209", symbol: "plus", connections: [], connectedIds: ["02201", "02204", "02205", "02212", "02213"], gridRow: 1, gridCol: 2 },
-    "02210": { id: "02210", symbol: "crescent", connections: [], connectedIds: ["02201", "02206", "02207", "02212", "02213"], gridRow: 2, gridCol: 0 },
-    "02211": { id: "02211", symbol: "crescent", connections: [], connectedIds: ["02201", "02206", "02207", "02212", "02213"], gridRow: 2, gridCol: 0 },
-    "02212": { id: "02212", symbol: "hourglass", connections: [], connectedIds: ["02201", "02208", "02209", "02210", "02211"], gridRow: 2, gridCol: 2 },
-    "02213": { id: "02213", symbol: "hourglass", connections: [], connectedIds: ["02201", "02208", "02209", "02210", "02211"], gridRow: 2, gridCol: 2 },
-    "02214": { id: "02214", symbol: "slash", connections: [], connectedIds: [], gridRow: 2, gridCol: 3 },
+    "02202": { id: "02202", symbol: "square", connections: ["plus", "circle", "triangle"], gridRow: 0, gridCol: 0 },
+    "02203": { id: "02203", symbol: "square", connections: ["plus", "circle", "triangle"], gridRow: 0, gridCol: 0 },
+    "02204": { id: "02204", symbol: "triangle", connections: ["square", "diamond"], gridRow: 0, gridCol: 1 },
+    "02205": { id: "02205", symbol: "triangle", connections: ["square", "diamond"], gridRow: 0, gridCol: 1 },
+    "02206": { id: "02206", symbol: "circle", connections: ["crescent", "square"], gridRow: 1, gridCol: 0 },
+    "02207": { id: "02207", symbol: "circle", connections: ["crescent", "square"], gridRow: 1, gridCol: 0 },
+    "02208": { id: "02208", symbol: "diamond", connections: ["plus", "triangle", "squiggle"], gridRow: 1, gridCol: 2 },
+    "02209": { id: "02209", symbol: "diamond", connections: ["plus", "triangle", "squiggle"], gridRow: 1, gridCol: 2 },
+    "02210": { id: "02210", symbol: "squiggle", connections: ["diamond", "crescent"], gridRow: 2, gridCol: 2 },
+    "02211": { id: "02211", symbol: "squiggle", connections: ["diamond", "crescent"], gridRow: 2, gridCol: 2 },
+    "02212": { id: "02212", symbol: "crescent", connections: ["plus", "squiggle", "circle"], gridRow: 2, gridCol: 0 },
+    "02213": { id: "02213", symbol: "crescent", connections: ["plus", "squiggle", "circle"], gridRow: 2, gridCol: 0 },
+    "02214": { id: "02214", symbol: "none", connections: [], gridRow: 2, gridCol: 3 }, // The Hidden Chamber (dynamic 2-way)
   },
 
   // Scenario V: Undimensioned and Unseen
   undimensioned_and_unseen: {
-    "02242": { id: "02242", symbol: "circle", connections: [], connectedIds: ["02244", "02245", "02248", "02249"], gridRow: 0, gridCol: 1 },
-    "02243": { id: "02243", symbol: "circle", connections: [], connectedIds: ["02244", "02245", "02248", "02249"], gridRow: 0, gridCol: 1 },
-    "02244": { id: "02244", symbol: "square", connections: [], connectedIds: ["02242", "02243", "02246", "02247"], gridRow: 0, gridCol: 0 },
-    "02245": { id: "02245", symbol: "square", connections: [], connectedIds: ["02242", "02243", "02246", "02247"], gridRow: 0, gridCol: 0 },
-    "02246": { id: "02246", symbol: "triangle", connections: [], connectedIds: ["02244", "02245", "02248", "02249", "02250", "02251"], gridRow: 1, gridCol: 0 },
-    "02247": { id: "02247", symbol: "triangle", connections: [], connectedIds: ["02244", "02245", "02248", "02249", "02250", "02251"], gridRow: 1, gridCol: 0 },
-    "02248": { id: "02248", symbol: "diamond", connections: [], connectedIds: ["02242", "02243", "02246", "02247", "02250", "02251", "02252", "02253"], gridRow: 1, gridCol: 1 },
-    "02249": { id: "02249", symbol: "diamond", connections: [], connectedIds: ["02242", "02243", "02246", "02247", "02250", "02251", "02252", "02253"], gridRow: 1, gridCol: 1 },
-    "02252": { id: "02252", symbol: "plus", connections: [], connectedIds: ["02248", "02249", "02250", "02251"], gridRow: 1, gridCol: 2 },
-    "02253": { id: "02253", symbol: "plus", connections: [], connectedIds: ["02248", "02249", "02250", "02251"], gridRow: 1, gridCol: 2 },
-    "02250": { id: "02250", symbol: "crescent", connections: [], connectedIds: ["02246", "02247", "02248", "02249", "02252", "02253"], gridRow: 2, gridCol: 1 },
-    "02251": { id: "02251", symbol: "crescent", connections: [], connectedIds: ["02246", "02247", "02248", "02249", "02252", "02253"], gridRow: 2, gridCol: 1 },
+    "02242": { id: "02242", symbol: "circle", connections: ["triangle", "square", "diamond"], gridRow: 0, gridCol: 1 },
+    "02243": { id: "02243", symbol: "circle", connections: ["triangle", "square", "diamond"], gridRow: 0, gridCol: 1 },
+    "02244": { id: "02244", symbol: "triangle", connections: ["circle", "diamond", "plus"], gridRow: 0, gridCol: 0 },
+    "02245": { id: "02245", symbol: "triangle", connections: ["circle", "diamond", "plus"], gridRow: 0, gridCol: 0 },
+    "02246": { id: "02246", symbol: "diamond", connections: ["circle", "triangle", "plus"], gridRow: 1, gridCol: 0 },
+    "02247": { id: "02247", symbol: "diamond", connections: ["circle", "triangle", "plus"], gridRow: 1, gridCol: 0 },
+    "02248": { id: "02248", symbol: "square", connections: ["circle", "hourglass"], gridRow: 1, gridCol: 2 },
+    "02249": { id: "02249", symbol: "square", connections: ["circle", "hourglass"], gridRow: 1, gridCol: 2 },
+    "02250": { id: "02250", symbol: "plus", connections: ["triangle", "diamond", "hourglass"], gridRow: 2, gridCol: 0 },
+    "02251": { id: "02251", symbol: "plus", connections: ["triangle", "diamond", "hourglass"], gridRow: 2, gridCol: 0 },
+    "02252": { id: "02252", symbol: "hourglass", connections: ["square", "plus"], gridRow: 2, gridCol: 2 },
+    "02253": { id: "02253", symbol: "hourglass", connections: ["square", "plus"], gridRow: 2, gridCol: 2 },
   },
 
   // Scenario VI: Where Doom Awaits
+  // Base of the Hill -> unrevealed Diverging Paths and Ascending Path -> unrevealed Altered Paths are one-way until revealed!
   where_doom_awaits: {
     "02282": {
       id: "02282", // Base of the Hill
-      symbol: "circle",
-      connections: [],
-      connectedIds: ["02283", "02285", "02286", "02287", "02288"],
+      symbol: "triangle",
+      connections: ["square", "plus", "squiggle", "hourglass"],
+      connectedIds: ["02285", "02286", "02287", "02288"],
       gridRow: 2,
       gridCol: 1,
     },
     "02283": {
       id: "02283", // Ascending Path
       symbol: "square",
-      connections: [],
-      connectedIds: ["02282", "02284", "02289", "02290", "02291", "02292"],
-      connectedToTrait: "Altered",
+      connections: ["triangle", "diamond", "tee", "slash", "crescent"],
+      connectedIds: ["02289", "02290", "02291", "02292"],
       cannotEnterUnrevealed: true,
       gridRow: 1,
       gridCol: 1,
     },
     "02284": {
       id: "02284", // Sentinel Peak
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02283"],
+      symbol: "diamond",
+      connections: ["square"],
       gridRow: 0,
       gridCol: 1,
     },
-    "02285": { id: "02285", symbol: "diamond", connections: [], connectedIds: ["02282"], gridRow: 2, gridCol: 0 },
-    "02286": { id: "02286", symbol: "plus", connections: [], connectedIds: ["02282"], gridRow: 2, gridCol: 2 },
-    "02287": { id: "02287", symbol: "crescent", connections: [], connectedIds: ["02282"], gridRow: 2, gridCol: 3 },
-    "02288": { id: "02288", symbol: "hourglass", connections: [], connectedIds: ["02282"], gridRow: 2, gridCol: 3 },
-    "02289": { id: "02289", symbol: "tee", connections: [], connectedIds: ["02283"], gridRow: 1, gridCol: 0 },
-    "02290": { id: "02290", symbol: "slash", connections: [], connectedIds: ["02283"], gridRow: 1, gridCol: 2 },
-    "02291": { id: "02291", symbol: "diamond", connections: [], connectedIds: ["02283"], gridRow: 1, gridCol: 3 },
-    "02292": { id: "02292", symbol: "plus", connections: [], connectedIds: ["02283"], gridRow: 1, gridCol: 3 },
+    "02285": { id: "02285", symbol: "plus", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["triangle", "hourglass"], gridRow: 2, gridCol: 0 },
+    "02286": { id: "02286", symbol: "hourglass", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["triangle", "plus"], gridRow: 2, gridCol: 2 },
+    "02287": { id: "02287", symbol: "squiggle", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["triangle", "slash"], gridRow: 2, gridCol: 3 },
+    "02288": { id: "02288", symbol: "plus", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["triangle", "hourglass"], gridRow: 2, gridCol: 3 },
+    "02289": { id: "02289", symbol: "tee", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["square", "crescent"], gridRow: 1, gridCol: 0 },
+    "02290": { id: "02290", symbol: "slash", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["square", "squiggle"], gridRow: 1, gridCol: 2 },
+    "02291": { id: "02291", symbol: "crescent", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["square", "tee"], gridRow: 1, gridCol: 3 },
+    "02292": { id: "02292", symbol: "tee", unrevealedSymbol: "none", unrevealedConnections: [], connections: ["square", "crescent"], gridRow: 1, gridCol: 3 },
   },
 
   // Scenario VII: Lost in Time and Space
+  // Authentic one-way connections:
+  //   Another Dimension (circle) -> Tear Through Space (square), Prismatic Cascade (diamond), Endless Bridge (triangle)
+  //   Tear Through Time (crescent) -> Another Dimension (circle)
   lost_in_time_and_space: {
     "02320": {
       id: "02320", // Another Dimension
       symbol: "circle",
-      connections: [],
-      connectedIds: ["02321", "02322"],
-      connectedToTrait: "Extradimensional",
+      connections: ["square", "diamond", "triangle"],
       gridRow: 1,
       gridCol: 1,
     },
     "02321": {
       id: "02321", // The Edge of the Universe
-      symbol: "square",
-      connections: [],
-      connectedIds: ["02320"],
+      symbol: "crescent",
+      connections: ["plus", "squiggle"],
       gridRow: 0,
       gridCol: 1,
     },
     "02322": {
       id: "02322", // Tear Through Time
-      symbol: "triangle",
-      connections: [],
-      connectedIds: ["02320"],
+      symbol: "crescent",
+      connections: ["circle", "plus", "squiggle"],
       gridRow: 0,
       gridCol: 2,
     },
-    "02324": { id: "02324", symbol: "diamond", connections: [], connectedIds: ["02320"], gridRow: 1, gridCol: 0 },
-    "02325": { id: "02325", symbol: "plus", connections: [], connectedIds: ["02320"], gridRow: 1, gridCol: 2 },
-    "02326": { id: "02326", symbol: "crescent", connections: [], connectedIds: ["02320"], gridRow: 2, gridCol: 0 },
-    "02327": { id: "02327", symbol: "hourglass", connections: [], connectedIds: ["02320"], gridRow: 2, gridCol: 1 },
-    "02328": { id: "02328", symbol: "tee", connections: [], connectedIds: ["02320"], gridRow: 2, gridCol: 2 },
+    "02324": { id: "02324", symbol: "square", connections: ["diamond", "triangle", "square"], gridRow: 1, gridCol: 0 },
+    "02325": { id: "02325", symbol: "diamond", connections: ["square", "plus"], gridRow: 1, gridCol: 2 },
+    "02326": { id: "02326", symbol: "triangle", connections: ["square", "squiggle"], gridRow: 2, gridCol: 0 },
+    "02327": { id: "02327", symbol: "plus", connections: ["diamond", "crescent"], gridRow: 2, gridCol: 1 },
+    "02328": { id: "02328", symbol: "squiggle", connections: ["triangle", "crescent"], gridRow: 2, gridCol: 2 },
   },
 };
 

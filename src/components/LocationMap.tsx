@@ -16,6 +16,29 @@ import {
 import { ArtDecoDivider, ClueChit, LocationSymbolBadge, SkullTokenSvg } from "./ArkhamSymbols";
 import { CardHoverZoomPortal, CardThumbnail, getCardImageUrl } from "./CardVisual";
 
+interface CardRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+function rayExitRect(
+  rect: CardRect,
+  dx: number,
+  dy: number,
+  pad = 0
+): { x: number; y: number } {
+  const hw = rect.w / 2 + pad;
+  const hh = rect.h / 2 + pad;
+  const tx = Math.abs(dx) > 1e-4 ? hw / Math.abs(dx) : Infinity;
+  const ty = Math.abs(dy) > 1e-4 ? hh / Math.abs(dy) : Infinity;
+  const t = Math.min(tx, ty);
+  return { x: rect.cx + dx * t, y: rect.cy + dy * t };
+}
+
 export function LocationMap({
   state,
   expandedMap = true,
@@ -38,8 +61,8 @@ export function LocationMap({
   const [layout, setLayout] = useState<{
     w: number;
     h: number;
-    centers: Record<string, { x: number; y: number }>;
-  }>({ w: 0, h: 0, centers: {} });
+    rects: Record<string, CardRect>;
+  }>({ w: 0, h: 0, rects: {} });
 
   useEffect(() => {
     if (!hoveredLoc) return;
@@ -76,23 +99,33 @@ export function LocationMap({
     const measure = () => {
       const w = grid.offsetWidth;
       const h = grid.offsetHeight;
-      const nextCenters: Record<string, { x: number; y: number }> = {};
+      const nextRects: Record<string, CardRect> = {};
       cardRefs.current.forEach((el, id) => {
-        nextCenters[id] = {
-          x: el.offsetLeft + el.offsetWidth / 2,
-          y: el.offsetTop + el.offsetHeight / 2,
+        nextRects[id] = {
+          x: el.offsetLeft,
+          y: el.offsetTop,
+          w: el.offsetWidth,
+          h: el.offsetHeight,
+          cx: el.offsetLeft + el.offsetWidth / 2,
+          cy: el.offsetTop + el.offsetHeight / 2,
         };
       });
       setLayout((prev) => {
         if (prev.w === w && prev.h === h) {
-          const prevKeys = Object.keys(prev.centers);
-          const nextKeys = Object.keys(nextCenters);
+          const prevKeys = Object.keys(prev.rects);
+          const nextKeys = Object.keys(nextRects);
           if (prevKeys.length === nextKeys.length) {
             let same = true;
             for (const k of nextKeys) {
-              const a = prev.centers[k];
-              const b = nextCenters[k];
-              if (!a || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5) {
+              const a = prev.rects[k];
+              const b = nextRects[k];
+              if (
+                !a ||
+                Math.abs(a.x - b.x) > 0.5 ||
+                Math.abs(a.y - b.y) > 0.5 ||
+                Math.abs(a.w - b.w) > 0.5 ||
+                Math.abs(a.h - b.h) > 0.5
+              ) {
                 same = false;
                 break;
               }
@@ -100,7 +133,7 @@ export function LocationMap({
             if (same) return prev;
           }
         }
-        return { w, h, centers: nextCenters };
+        return { w, h, rects: nextRects };
       });
     };
 
@@ -112,23 +145,50 @@ export function LocationMap({
     return () => ro.disconnect();
   }, [layoutSig]);
 
-  const edges: Array<{ a: LocationInstance; b: LocationInstance; key: string }> = [];
-  const seen = new Set<string>();
+  const outgoingById = new Map<string, Set<string>>();
   for (const loc of state.locations) {
-    for (const targetId of getLocationConnections(state, loc)) {
-      const target = state.locations.find((l) => l.id === targetId);
-      if (!target) continue;
-      const key = [loc.id, target.id].sort().join("-");
-      if (!seen.has(key)) {
-        seen.add(key);
-        edges.push({ a: loc, b: target, key });
+    outgoingById.set(loc.id, new Set(getLocationConnections(state, loc)));
+  }
+
+  const edges: Array<{
+    a: LocationInstance;
+    b: LocationInstance;
+    key: string;
+    aToB: boolean;
+    bToA: boolean;
+  }> = [];
+  for (let i = 0; i < state.locations.length; i++) {
+    const a = state.locations[i];
+    const aOut = outgoingById.get(a.id);
+    for (let j = i + 1; j < state.locations.length; j++) {
+      const b = state.locations[j];
+      const bOut = outgoingById.get(b.id);
+      const aToB = Boolean(aOut?.has(b.id));
+      const bToA = Boolean(bOut?.has(a.id));
+      if (aToB || bToA) {
+        const key = [a.id, b.id].sort().join("-");
+        edges.push({ a, b, key, aToB, bToA });
       }
     }
   }
+  const hasOneWayEdge = edges.some((e) => e.aToB !== e.bToA);
+  const showSymbolBar = state.scenario.id !== "essex_county_express";
 
   return (
     <div className="relative overflow-x-auto">
-      <ArtDecoDivider label={`The Mythos · ${state.scenario.name}`} />
+      <div className="relative">
+        <ArtDecoDivider label={`The Mythos · ${state.scenario.name}`} />
+        {hasOneWayEdge && (
+          <div
+            data-testid="oneway-legend"
+            className="pointer-events-none flex justify-end px-3"
+          >
+            <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/45 bg-[#071924]/90 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-sky-200 shadow">
+              <span aria-hidden="true">→</span> One-way path
+            </span>
+          </div>
+        )}
+      </div>
 
       <div
         ref={gridRef}
@@ -138,7 +198,7 @@ export function LocationMap({
           maxWidth: maxGridW,
         }}
       >
-        {/* SVG Brass Connection Lines */}
+        {/* SVG Brass Two-Way & Sky-Blue One-Way Connection Lines */}
         {layout.w > 0 && layout.h > 0 && (
           <svg
             width={layout.w}
@@ -146,24 +206,80 @@ export function LocationMap({
             className="pointer-events-none absolute inset-0 z-0"
             aria-hidden="true"
           >
-            {edges.map(({ a, b, key }) => {
-              const p1 = layout.centers[a.id];
-              const p2 = layout.centers[b.id];
-              if (!p1 || !p2) return null;
+            {edges.map(({ a, b, key, aToB, bToA }) => {
+              const rA = layout.rects[a.id];
+              const rB = layout.rects[b.id];
+              if (!rA || !rB) return null;
+
+              if (aToB && bToA) {
+                const highlighted =
+                  (a.id === activeInv.locationId && moveTargetIds.has(b.id)) ||
+                  (b.id === activeInv.locationId && moveTargetIds.has(a.id));
+                return (
+                  <line
+                    key={key}
+                    data-testid={`edge-twoway-${key}`}
+                    x1={rA.cx}
+                    y1={rA.cy}
+                    x2={rB.cx}
+                    y2={rB.cy}
+                    stroke={highlighted ? "#e4be6a" : "rgba(201, 162, 75, 0.34)"}
+                    strokeWidth={highlighted ? 3.5 : 2}
+                    strokeDasharray={highlighted ? undefined : "6 5"}
+                  />
+                );
+              }
+
+              // Directed one-way edge: from -> to with arrowhead outside target edge
+              const from = aToB ? a : b;
+              const to = aToB ? b : a;
+              const rFrom = aToB ? rA : rB;
+              const rTo = aToB ? rB : rA;
+              const rawDx = rTo.cx - rFrom.cx;
+              const rawDy = rTo.cy - rFrom.cy;
+              const dist = Math.hypot(rawDx, rawDy) || 1;
+              const ux = rawDx / dist;
+              const uy = rawDy / dist;
+              const px = -uy;
+              const py = ux;
+              const start = rayExitRect(rFrom, ux, uy, 2);
+              const tip = rayExitRect(rTo, -ux, -uy, 3);
+              const segLen = Math.hypot(tip.x - start.x, tip.y - start.y);
               const highlighted =
-                (a.id === activeInv.locationId && moveTargetIds.has(b.id)) ||
-                (b.id === activeInv.locationId && moveTargetIds.has(a.id));
+                from.id === activeInv.locationId && moveTargetIds.has(to.id);
+              const stroke = highlighted ? "#38bdf8" : "rgba(125, 211, 252, 0.72)";
+              const headLen = Math.min(10, Math.max(6, segLen * 0.38));
+              const headHalf = headLen * 0.56;
+              const lineEndX = tip.x - ux * (headLen * 0.7);
+              const lineEndY = tip.y - uy * (headLen * 0.7);
+              const arrowPts = `${tip.x},${tip.y} ${tip.x - ux * headLen + px * headHalf},${tip.y - uy * headLen + py * headHalf} ${tip.x - ux * headLen - px * headHalf},${tip.y - uy * headLen - py * headHalf}`;
+              const midX = (start.x + lineEndX) / 2;
+              const midY = (start.y + lineEndY) / 2;
+              const chevPts = `${midX - ux * 4 + px * 5},${midY - uy * 4 + py * 5} ${midX + ux * 4},${midY + uy * 4} ${midX - ux * 4 - px * 5},${midY - uy * 4 - py * 5}`;
+
               return (
-                <line
-                  key={key}
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={p2.x}
-                  y2={p2.y}
-                  stroke={highlighted ? "#e4be6a" : "rgba(201, 162, 75, 0.34)"}
-                  strokeWidth={highlighted ? 3.5 : 2}
-                  strokeDasharray={highlighted ? undefined : "6 5"}
-                />
+                <g key={key} data-testid={`edge-oneway-${from.id}-${to.id}`}>
+                  <line
+                    x1={start.x}
+                    y1={start.y}
+                    x2={lineEndX}
+                    y2={lineEndY}
+                    stroke={stroke}
+                    strokeWidth={highlighted ? 3.5 : 2.25}
+                    strokeDasharray={highlighted ? undefined : "6 4"}
+                  />
+                  {segLen > 55 && (
+                    <polyline
+                      points={chevPts}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={highlighted ? 2.4 : 1.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  <polygon points={arrowPts} fill={stroke} />
+                </g>
               );
             })}
           </svg>
@@ -175,28 +291,41 @@ export function LocationMap({
           const isReachable = moveTargetIds.has(loc.id);
           const sym = getLocationSymbol(state, loc);
           const connectedMap = new Map<
-            ReturnType<typeof getLocationSymbol>,
-            { symbol: ReturnType<typeof getLocationSymbol>; names: string[]; count: number }
+            string,
+            {
+              symbol: ReturnType<typeof getLocationSymbol>;
+              names: string[];
+              count: number;
+              oneWay: boolean;
+            }
           >();
-          for (const targetId of getLocationConnections(state, loc)) {
+          for (const targetId of outgoingById.get(loc.id) ?? []) {
             const target = state.locations.find((l) => l.id === targetId);
             if (!target) continue;
             const targetSym = getLocationSymbol(state, target);
+            const oneWay = !outgoingById.get(target.id)?.has(loc.id);
             const targetName =
               target.revealed
                 ? target.card.name
                 : state.scenario.id === "tentacles"
                 ? "Arkham Woods"
                 : target.card.name;
-            const existing = connectedMap.get(targetSym);
+            const groupKey = `${targetSym}|${oneWay ? 1 : 0}`;
+            const existing = connectedMap.get(groupKey);
             if (existing) {
               existing.names.push(targetName);
               existing.count += 1;
             } else {
-              connectedMap.set(targetSym, { symbol: targetSym, names: [targetName], count: 1 });
+              connectedMap.set(groupKey, {
+                symbol: targetSym,
+                names: [targetName],
+                count: 1,
+                oneWay,
+              });
             }
           }
           const connectedSymbols = Array.from(connectedMap.values());
+          const showOwnBadge = showSymbolBar && (sym !== "none" || !loc.revealed);
           const shroud = getLocationShroud(loc);
           const invsHere = state.investigators.filter((i) => !i.eliminated && i.locationId === loc.id);
           const unengagedHere = state.enemies.filter((e) => e.locationId === loc.id && !e.engagedWith);
@@ -270,19 +399,25 @@ export function LocationMap({
                     data-testid={`location-symbols-${loc.id}`}
                     className="flex min-w-0 flex-wrap items-center gap-1"
                   >
-                    <LocationSymbolBadge
-                      symbol={sym}
-                      size="md"
-                      testId={`location-own-symbol-${loc.id}`}
-                      className="ring-1 ring-white/30 shadow-md shadow-black/70"
-                      title={`Location symbol: ${sym}`}
-                    />
-                    {connectedSymbols.length > 0 && (
+                    {showOwnBadge && (
+                      <LocationSymbolBadge
+                        symbol={sym}
+                        size="md"
+                        testId={`location-own-symbol-${loc.id}`}
+                        className="ring-1 ring-white/30 shadow-md shadow-black/70"
+                        title={`Location symbol: ${sym === "none" ? "unrevealed (blank)" : sym}`}
+                      />
+                    )}
+                    {showSymbolBar && connectedSymbols.length > 0 && (
                       <div
                         data-testid={`location-connections-${loc.id}`}
                         className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-full border border-[#c9a24b]/40 bg-black/75 px-1 py-0.5 shadow-md shadow-black/70 backdrop-blur-[2px]"
                         title={`Connects to: ${connectedSymbols
-                          .flatMap((entry) => entry.names)
+                          .map((entry) =>
+                            entry.oneWay
+                              ? `${entry.names.join(", ")} (one-way)`
+                              : entry.names.join(", ")
+                          )
                           .join(", ")}`}
                       >
                         <span
@@ -293,14 +428,20 @@ export function LocationMap({
                         </span>
                         {connectedSymbols.map((entry) => (
                           <span
-                            key={entry.symbol}
+                            key={`${entry.symbol}-${entry.oneWay ? "1w" : "2w"}`}
                             data-testid={`location-conn-${loc.id}-${entry.symbol}`}
+                            data-oneway={entry.oneWay ? "true" : "false"}
                             className="relative inline-flex items-center"
                           >
                             <LocationSymbolBadge
                               symbol={entry.symbol}
                               size="sm"
-                              title={`Connects to: ${entry.names.join(", ")} (${entry.symbol})`}
+                              className={entry.oneWay ? "ring-1 ring-sky-400/95" : ""}
+                              title={
+                                entry.oneWay
+                                  ? `One-way connection to: ${entry.names.join(", ")} (${entry.symbol === "none" ? "unrevealed" : entry.symbol})`
+                                  : `Connects to: ${entry.names.join(", ")} (${entry.symbol === "none" ? "unrevealed" : entry.symbol})`
+                              }
                             />
                             {entry.count > 1 && (
                               <span

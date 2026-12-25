@@ -422,8 +422,8 @@ async function main() {
     if (woodsCount !== 4) {
       throw new Error(`Expected 4 Arkham Woods locations in Devourer Below, got: ${woodsCount}`);
     }
-    // Verify Main Path (01149) shows ×4 unrevealed Arkham Woods count in play at setup (Ritual Site is set aside until Act advances)
-    const mainPathWoodsCountText = await page.locator('[data-testid="location-conn-count-01149-woods_unrevealed"]').innerText();
+    // Verify Main Path (01149) shows ×4 unrevealed Arkham Woods count in play at setup (official printed back symbol is red square; Ritual Site is set aside until Act advances)
+    const mainPathWoodsCountText = await page.locator('[data-testid="location-conn-count-01149-square"]').innerText();
     if (mainPathWoodsCountText.trim() !== "×4") {
       throw new Error(`Expected Main Path to show ×4 for 4 unrevealed Arkham Woods, got: ${mainPathWoodsCountText}`);
     }
@@ -1212,6 +1212,64 @@ async function main() {
     await page.click('[data-testid="card-inspector-modal"] [data-testid="dialog-undo-btn"]');
     await page.waitForSelector('[data-testid="choose-option-modal"]');
     console.log("[E2E] Verified Undo inside Card Inspector reverted straight back to Acolyte spawn chooser.");
+
+    // 17. Verify directed one-way connections (Lost in Time and Space) — SVG arrowheads + legend + strict Move targets
+    const dwlCards = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "src/data/dunwichCards.json"), "utf8")
+    );
+    const dwlByCode = Object.fromEntries(dwlCards.map((c) => [c.code, c]));
+    const ltsSave = JSON.parse(JSON.stringify(gatheringSave));
+    ltsSave.scenario.id = "lost_in_time_and_space";
+    ltsSave.scenario.name = "Lost in Time and Space";
+    ltsSave.scenario.header = "Scenario VII";
+    ltsSave.phase = "investigation";
+    ltsSave.activeInvestigatorId = "inv1";
+    ltsSave.pendingPrompt = null;
+    ltsSave.promptQueue = [];
+    ltsSave.phaseEvents = [];
+    ltsSave.enemies = [];
+    ltsSave.investigators[0].turnEnded = false;
+    ltsSave.investigators[0].actionsRemaining = 3;
+    ltsSave.locations = [
+      { code: "02320", row: 1, col: 1 }, // Another Dimension (circle -> sq, di, tri)
+      { code: "02324", row: 1, col: 0 }, // Tear Through Space (square -> di, tri)
+      { code: "02325", row: 1, col: 2 }, // Prismatic Cascade (diamond -> sq, plus)
+      { code: "02322", row: 0, col: 2 }, // Tear Through Time (crescent -> circle)
+    ].map(({ code, row, col }) => ({
+      id: code,
+      card: dwlByCode[code],
+      revealed: true,
+      clues: 1,
+      doom: 0,
+      shroudModifier: 0,
+      gridRow: row,
+      gridCol: col,
+      attachments: [],
+      usedThisGame: false,
+      usedThisTurn: false,
+      usedByInvIds: [],
+    }));
+    // Place inv1 at Tear Through Space (02324): can move to Prismatic Cascade (02325), NOT back to Another Dimension (02320)
+    ltsSave.investigators[0].locationId = "02324";
+    ltsSave.investigators[1].locationId = "02320";
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, ltsSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.waitForSelector('[data-testid="oneway-legend"]');
+    await page.waitForSelector('[data-testid="edge-oneway-02320-02324"]');
+    await page.waitForSelector('[data-testid="edge-oneway-02320-02325"]');
+    await page.waitForSelector('[data-testid="edge-oneway-02322-02320"]');
+    const anotherMoveFromTear = await page.locator('[data-testid="location-02320"] button:has-text("Move")').count();
+    const prismaticMoveFromTear = await page.locator('[data-testid="location-02325"] button:has-text("Move")').count();
+    if (anotherMoveFromTear !== 0 || prismaticMoveFromTear !== 1) {
+      throw new Error(`Expected one-way Move enforcement from Tear Through Space: anotherMove=${anotherMoveFromTear}, prismaticMove=${prismaticMoveFromTear}`);
+    }
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "20-oneway-connections.png"), fullPage: true });
+    console.log("[E2E] Verified directed one-way connections (SVG arrowheads, legend, and strict Move targets).");
 
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);

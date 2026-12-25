@@ -52,11 +52,11 @@ export interface LocationTopology {
  * Visually verified against printed ArkhamDB card symbols for Night of the Zealot.
  */
 export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>> = {
-  // Scenario I: The Gathering
+  // Scenario I: The Gathering (visually verified against printed ArkhamDB card scans)
   torch: {
     "01111": {
       id: "01111", // Study
-      symbol: "study",
+      symbol: "circle",
       connections: [],
       gridRow: 0,
       gridCol: 1,
@@ -132,7 +132,7 @@ export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>
     "01125": {
       id: "01125", // Rivertown
       symbol: "circle",
-      connections: ["crescent", "diamond", "square", "slash", "hourglass"],
+      connections: ["crescent", "diamond", "square", "squiggle", "hourglass"],
       gridRow: 1,
       gridCol: 1,
     },
@@ -146,7 +146,7 @@ export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>
     "01128": {
       id: "01128", // St. Mary's Hospital
       symbol: "plus",
-      connections: ["square", "diamond"],
+      connections: ["diamond", "square"],
       gridRow: 2,
       gridCol: 0,
     },
@@ -166,7 +166,7 @@ export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>
     },
     "01124": {
       id: "01124", // Your House
-      symbol: "slash",
+      symbol: "squiggle",
       connections: ["circle"],
       gridRow: 2,
       gridCol: 2,
@@ -176,8 +176,8 @@ export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>
   tentacles: {
     "01149": {
       id: "01149", // Main Path
-      symbol: "square",
-      connections: ["plus"],
+      symbol: "squiggle",
+      connections: ["square", "plus"],
       connectedToTrait: "Woods",
       gridRow: 0,
       gridCol: 1,
@@ -185,61 +185,61 @@ export const SCENARIO_LOCATIONS: Record<string, Record<string, LocationTopology>
     "01156": {
       id: "01156", // Ritual Site
       symbol: "plus",
-      connections: ["square"],
+      connections: ["squiggle"],
       gridRow: 2,
       gridCol: 1,
     },
     "01150": {
       id: "01150", // Unhallowed Ground
       symbol: "triangle",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "hourglass", "diamond"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "hourglass", "diamond"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 0,
     },
     "01151": {
       id: "01151", // Twisting Paths
       symbol: "tee",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "slash", "diamond"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "diamond", "slash"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 1,
     },
     "01152": {
       id: "01152", // Old House
       symbol: "diamond",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "triangle", "tee"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "triangle", "tee"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 2,
     },
     "01153": {
       id: "01153", // Cliffside
       symbol: "hourglass",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "crescent", "triangle"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "crescent", "triangle"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 3,
     },
     "01154": {
       id: "01154", // Tangled Thicket
       symbol: "slash",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "tee", "crescent"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "tee", "crescent"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 0,
     },
     "01155": {
       id: "01155", // Quiet Glade
       symbol: "crescent",
-      unrevealedSymbol: "woods_unrevealed",
-      connections: ["square", "slash", "hourglass"],
-      unrevealedConnections: ["square"],
+      unrevealedSymbol: "square",
+      connections: ["squiggle", "slash", "hourglass"],
+      unrevealedConnections: ["squiggle"],
       gridRow: 1,
       gridCol: 1,
     },

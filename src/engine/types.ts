@@ -62,17 +62,17 @@ export type SlotType =
   | "Tarot";
 
 export type LocationSymbol =
-  | "study"
+  | "circle"
   | "square"
   | "triangle"
   | "plus"
   | "diamond"
-  | "circle"
   | "crescent"
   | "hourglass"
   | "tee"
+  | "squiggle"
   | "slash"
-  | "woods_unrevealed";
+  | "none";
 
 export interface ArkhamCard {
   code: string;

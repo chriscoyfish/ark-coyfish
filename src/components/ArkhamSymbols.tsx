@@ -394,41 +394,91 @@ export function LocationSymbolBadge({
   title?: string;
   testId?: string;
 }) {
-  const colorMap: Record<LocationSymbol, string> = {
-    study: "bg-stone-700 text-stone-100 border-stone-400",
-    square: "bg-red-900 text-red-100 border-red-400",
-    triangle: "bg-blue-900 text-blue-100 border-blue-400",
-    plus: "bg-amber-900 text-amber-100 border-amber-400",
-    diamond: "bg-emerald-900 text-emerald-100 border-emerald-400",
-    circle: "bg-yellow-700 text-yellow-50 border-yellow-300",
-    crescent: "bg-pink-900 text-pink-100 border-pink-400",
-    hourglass: "bg-rose-900 text-rose-100 border-rose-400",
-    tee: "bg-slate-700 text-slate-100 border-slate-300",
-    slash: "bg-teal-900 text-teal-100 border-teal-400",
-    woods_unrevealed: "bg-green-950 text-green-300 border-green-600",
+  const sizeClass = size === "sm" ? "w-4 h-4" : "w-5 h-5";
+  const label = title ?? (symbol === "none" ? "unrevealed (blank)" : symbol);
+
+  // Authentic official FFG Arkham Horror LCG location symbol badges
+  const bgMap: Record<LocationSymbol, string> = {
+    circle: "#8f7f24",
+    square: "#8e2323",
+    triangle: "#2c4e74",
+    plus: "#491d1a",
+    diamond: "#2d6a36",
+    crescent: "#6e2249",
+    hourglass: "#4f182c",
+    tee: "#1b2942",
+    squiggle: "#5c4322",
+    slash: "#1f4b2c",
+    none: "#d7c69b",
   };
-  const glyphMap: Record<LocationSymbol, string> = {
-    study: "◈",
-    square: "■",
-    triangle: "▲",
-    plus: "✚",
-    diamond: "◆",
-    circle: "●",
-    crescent: "☾",
-    hourglass: "⧗",
-    tee: "⊤",
-    slash: "⧄",
-    woods_unrevealed: "♣",
-  };
-  const sizeClass =
-    size === "sm" ? "w-4 h-4 text-[9px]" : "w-5 h-5 text-[11px]";
+
+  const fg = "#f2e6c8";
+  const bg = bgMap[symbol];
+
   return (
     <span
       data-testid={testId}
-      className={`inline-flex items-center justify-center rounded-full border font-bold leading-none shrink-0 ${sizeClass} ${colorMap[symbol]} ${className}`}
-      title={title ?? symbol}
+      className={`inline-flex items-center justify-center rounded-full shrink-0 leading-none ${sizeClass} ${className}`}
+      title={label}
     >
-      {glyphMap[symbol]}
+      <svg viewBox="0 0 24 24" className="h-full w-full" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r="11"
+          fill={bg}
+          stroke={symbol === "none" ? "#6e5c3a" : "rgba(242,230,200,0.88)"}
+          strokeWidth={symbol === "none" ? 1.8 : 1.5}
+        />
+        {symbol === "circle" && (
+          <>
+            <circle cx="12" cy="12" r="5.6" fill={fg} />
+            <circle cx="12" cy="12" r="2.7" fill={bg} />
+          </>
+        )}
+        {symbol === "square" && (
+          <rect x="7.2" y="7.2" width="9.6" height="9.6" rx="0.8" fill={fg} />
+        )}
+        {symbol === "triangle" && (
+          <polygon points="12,5.6 18.4,16.8 5.6,16.8" fill={fg} />
+        )}
+        {symbol === "plus" && (
+          <path
+            d="M10,5.8 H14 V10 H18.2 V14 H14 V18.2 H10 V14 H5.8 V10 H10 Z"
+            fill={fg}
+          />
+        )}
+        {symbol === "diamond" && (
+          <polygon points="12,5.2 18.2,12 12,18.8 5.8,12" fill={fg} />
+        )}
+        {symbol === "crescent" && (
+          <path
+            d="M14.8,6.2 A6.3,6.3 0 1,0 14.8,17.8 A4.8,4.8 0 1,1 14.8,6.2 Z"
+            fill={fg}
+          />
+        )}
+        {symbol === "hourglass" && (
+          <polygon points="7.5,6 16.5,6 13.4,12 16.5,18 7.5,18 10.6,12" fill={fg} />
+        )}
+        {symbol === "tee" && (
+          <path d="M6.2,7 H17.8 V10.4 H13.9 V18 H10.1 V10.4 H6.2 Z" fill={fg} />
+        )}
+        {symbol === "squiggle" && (
+          <path
+            d="M6.8,7.4 C10.4,5.8 11.4,10.2 12.2,12 C13,13.8 13.8,18.2 17.4,16.6"
+            fill="none"
+            stroke={fg}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
+        )}
+        {symbol === "slash" && (
+          <>
+            <line x1="8.8" y1="6.4" x2="12.2" y2="17.6" stroke={fg} strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="12.8" y1="6.4" x2="16.2" y2="17.6" stroke={fg} strokeWidth="2.4" strokeLinecap="round" />
+          </>
+        )}
+      </svg>
     </span>
   );
 }
