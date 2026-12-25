@@ -174,6 +174,29 @@ export function LocationMap({
           const isHere = activeInv.locationId === loc.id;
           const isReachable = moveTargetIds.has(loc.id);
           const sym = getLocationSymbol(state, loc);
+          const connectedMap = new Map<
+            ReturnType<typeof getLocationSymbol>,
+            { symbol: ReturnType<typeof getLocationSymbol>; names: string[]; count: number }
+          >();
+          for (const targetId of getLocationConnections(state, loc)) {
+            const target = state.locations.find((l) => l.id === targetId);
+            if (!target) continue;
+            const targetSym = getLocationSymbol(state, target);
+            const targetName =
+              target.revealed
+                ? target.card.name
+                : state.scenario.id === "tentacles"
+                ? "Arkham Woods"
+                : target.card.name;
+            const existing = connectedMap.get(targetSym);
+            if (existing) {
+              existing.names.push(targetName);
+              existing.count += 1;
+            } else {
+              connectedMap.set(targetSym, { symbol: targetSym, names: [targetName], count: 1 });
+            }
+          }
+          const connectedSymbols = Array.from(connectedMap.values());
           const shroud = getLocationShroud(loc);
           const invsHere = state.investigators.filter((i) => !i.eliminated && i.locationId === loc.id);
           const unengagedHere = state.enemies.filter((e) => e.locationId === loc.id && !e.engagedWith);
@@ -241,43 +264,94 @@ export function LocationMap({
                 )}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0d1210] via-transparent to-black/45" />
 
-                {/* Top-left Location Symbol */}
-                <div className="absolute left-1.5 top-1.5 z-10">
-                  <LocationSymbolBadge symbol={sym} />
-                </div>
+                {/* Top Corners: Own Symbol + Connecting Symbols (left) & Status Badges (right) */}
+                <div className="absolute inset-x-1.5 top-1.5 z-10 flex items-start justify-between gap-1.5">
+                  <div
+                    data-testid={`location-symbols-${loc.id}`}
+                    className="flex min-w-0 flex-wrap items-center gap-1"
+                  >
+                    <LocationSymbolBadge
+                      symbol={sym}
+                      size="md"
+                      testId={`location-own-symbol-${loc.id}`}
+                      className="ring-1 ring-white/30 shadow-md shadow-black/70"
+                      title={`Location symbol: ${sym}`}
+                    />
+                    {connectedSymbols.length > 0 && (
+                      <div
+                        data-testid={`location-connections-${loc.id}`}
+                        className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-full border border-[#c9a24b]/40 bg-black/75 px-1 py-0.5 shadow-md shadow-black/70 backdrop-blur-[2px]"
+                        title={`Connects to: ${connectedSymbols
+                          .flatMap((entry) => entry.names)
+                          .join(", ")}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="mr-0.5 select-none font-mono text-[8px] font-bold leading-none text-[#d9b66b]"
+                        >
+                          →
+                        </span>
+                        {connectedSymbols.map((entry) => (
+                          <span
+                            key={entry.symbol}
+                            data-testid={`location-conn-${loc.id}-${entry.symbol}`}
+                            className="relative inline-flex items-center"
+                          >
+                            <LocationSymbolBadge
+                              symbol={entry.symbol}
+                              size="sm"
+                              title={`Connects to: ${entry.names.join(", ")} (${entry.symbol})`}
+                            />
+                            {entry.count > 1 && (
+                              <span
+                                data-testid={`location-conn-count-${loc.id}-${entry.symbol}`}
+                                className="ml-0.5 font-mono text-[8px] font-bold leading-none text-[#f3e3be]"
+                              >
+                                ×{entry.count}
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-                {/* Top-right Status Badges */}
-                <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
-                  {loc.revealed && loc.card.victory ? (
-                    <span className="rounded-sm border border-[#e4be6a]/70 bg-[#4f3911]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ffefc8] shadow">
-                      V{loc.card.victory}
-                    </span>
-                  ) : null}
-                  {hasLockedDoor && (
-                    <span title="Locked Door" className="rounded-sm bg-black/75 p-0.5">
-                      <Lock className="h-3.5 w-3.5 text-rose-400" />
-                    </span>
-                  )}
-                  {loc.locked && !hasLockedDoor && (
-                    <span title="Locked Location" className="rounded-sm border border-rose-400/50 bg-black/80 px-1 py-0.5 font-display text-[8px] uppercase text-rose-200">
-                      Locked
-                    </span>
-                  )}
-                  {loc.underneathCard && (
-                    <span title="Face-down card underneath" className="rounded-sm border border-amber-400/60 bg-amber-950/90 px-1 py-0.5 font-display text-[8px] uppercase text-amber-200">
-                      Hidden Card
-                    </span>
-                  )}
-                  {hasBarricade && (
-                    <span className="rounded-sm border border-sky-400/60 bg-sky-950/90 px-1 font-display text-[8px] uppercase text-sky-200">
-                      Barricade
-                    </span>
-                  )}
-                  {!loc.revealed && (
-                    <span className="rounded-sm border border-white/25 bg-black/80 px-1.5 py-0.5 font-display text-[8px] uppercase tracking-wider text-[#efe2c4]">
-                      Unrev
-                    </span>
-                  )}
+                  {/* Top-right Status Badges */}
+                  <div
+                    data-testid={`location-badges-${loc.id}`}
+                    className="flex shrink-0 flex-wrap items-center justify-end gap-1"
+                  >
+                    {loc.revealed && loc.card.victory ? (
+                      <span className="rounded-sm border border-[#e4be6a]/70 bg-[#4f3911]/95 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#ffefc8] shadow">
+                        V{loc.card.victory}
+                      </span>
+                    ) : null}
+                    {hasLockedDoor && (
+                      <span title="Locked Door" className="rounded-sm bg-black/75 p-0.5">
+                        <Lock className="h-3.5 w-3.5 text-rose-400" />
+                      </span>
+                    )}
+                    {loc.locked && !hasLockedDoor && (
+                      <span title="Locked Location" className="rounded-sm border border-rose-400/50 bg-black/80 px-1 py-0.5 font-display text-[8px] uppercase text-rose-200">
+                        Locked
+                      </span>
+                    )}
+                    {loc.underneathCard && (
+                      <span title="Face-down card underneath" className="rounded-sm border border-amber-400/60 bg-amber-950/90 px-1 py-0.5 font-display text-[8px] uppercase text-amber-200">
+                        Hidden Card
+                      </span>
+                    )}
+                    {hasBarricade && (
+                      <span className="rounded-sm border border-sky-400/60 bg-sky-950/90 px-1 font-display text-[8px] uppercase text-sky-200">
+                        Barricade
+                      </span>
+                    )}
+                    {!loc.revealed && (
+                      <span className="rounded-sm border border-white/25 bg-black/80 px-1.5 py-0.5 font-display text-[8px] uppercase tracking-wider text-[#efe2c4]">
+                        Unrev
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Bottom Shroud & Clue Badges (revealed locations only) */}

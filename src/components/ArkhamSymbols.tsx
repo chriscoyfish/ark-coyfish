@@ -383,10 +383,16 @@ export function ChaosTokenBadge({
 
 export function LocationSymbolBadge({
   symbol,
-  className = "w-5 h-5",
+  size = "md",
+  className = "",
+  title,
+  testId,
 }: {
   symbol: LocationSymbol;
+  size?: "sm" | "md";
   className?: string;
+  title?: string;
+  testId?: string;
 }) {
   const colorMap: Record<LocationSymbol, string> = {
     study: "bg-stone-700 text-stone-100 border-stone-400",
@@ -414,10 +420,13 @@ export function LocationSymbolBadge({
     slash: "⧄",
     woods_unrevealed: "♣",
   };
+  const sizeClass =
+    size === "sm" ? "w-4 h-4 text-[9px]" : "w-5 h-5 text-[11px]";
   return (
     <span
-      className={`inline-flex items-center justify-center rounded-full border text-[11px] font-bold leading-none shrink-0 ${colorMap[symbol]} ${className}`}
-      title={symbol}
+      data-testid={testId}
+      className={`inline-flex items-center justify-center rounded-full border font-bold leading-none shrink-0 ${sizeClass} ${colorMap[symbol]} ${className}`}
+      title={title ?? symbol}
     >
       {glyphMap[symbol]}
     </span>

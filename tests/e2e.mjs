@@ -364,6 +364,21 @@ async function main() {
     await page.waitForSelector('[data-testid="location-01125"]'); // Rivertown
     await waitForImages();
 
+    // Verify Rivertown (01125) shows multiple connecting symbols in its top-left corner without overlapping top-right badges
+    const rivertownConnCount = await page.locator('[data-testid="location-connections-01125"] [data-testid^="location-conn-01125-"]').count();
+    if (rivertownConnCount < 4) {
+      throw new Error(`Expected Rivertown (01125) to show multiple connecting symbols (>=4), got: ${rivertownConnCount}`);
+    }
+    const mmOverlap = await page.evaluate(() => {
+      const syms = document.querySelector('[data-testid="location-symbols-01125"]')?.getBoundingClientRect();
+      const badges = document.querySelector('[data-testid="location-badges-01125"]')?.getBoundingClientRect();
+      if (!syms || !badges) return false;
+      return syms.right > badges.left + 1 && syms.bottom > badges.top + 1;
+    });
+    if (mmOverlap) {
+      throw new Error("Expected Rivertown location symbols and top-right badges not to overlap.");
+    }
+
     // Unrevealed Northside must NOT show shroud badge and must default to back side in inspector!
     const northsideText = await page.locator('[data-testid="location-01134"]').innerText();
     if (/\bS\s+\d/.test(northsideText)) {
@@ -406,6 +421,11 @@ async function main() {
     const woodsCount = await page.locator('[data-testid^="location-0115"]').count();
     if (woodsCount !== 4) {
       throw new Error(`Expected 4 Arkham Woods locations in Devourer Below, got: ${woodsCount}`);
+    }
+    // Verify Main Path (01149) shows ×4 unrevealed Arkham Woods count in play at setup (Ritual Site is set aside until Act advances)
+    const mainPathWoodsCountText = await page.locator('[data-testid="location-conn-count-01149-woods_unrevealed"]').innerText();
+    if (mainPathWoodsCountText.trim() !== "×4") {
+      throw new Error(`Expected Main Path to show ×4 for 4 unrevealed Arkham Woods, got: ${mainPathWoodsCountText}`);
     }
     await waitForImages();
     await page.screenshot({ path: path.join(SHOT_DIR, "05-devourer-below-map.png"), fullPage: true });
