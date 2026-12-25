@@ -27,9 +27,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Arkham Online — Arkham Horror: The Card Game | ark.coyfish.tech",
+  title: "Arkham Online — Arkham Horror: The Card Game | arkham.coyfish.tech",
   description:
-    "Play 2-handed solo Arkham Horror: The Card Game through the Night of the Zealot starter campaign using live ArkhamDB decks.",
+    "Play 2-handed solo Arkham Horror: The Card Game through Night of the Zealot and The Dunwich Legacy using live ArkhamDB decks.",
 };
 
 export default function RootLayout({

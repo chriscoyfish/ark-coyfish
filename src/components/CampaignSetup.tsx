@@ -117,7 +117,7 @@ export function CampaignSetup({
             <span className="rounded-sm border border-[#c9a24b]/35 bg-black/45 px-2.5 py-1 font-display text-[10px] not-italic font-bold uppercase tracking-[0.16em] text-[#e8c675]">
               Full Rules Engine
             </span>
-            <span>ark.coyfish.tech</span>
+            <span>arkham.coyfish.tech</span>
           </div>
         </div>
       </header>
