@@ -38,8 +38,7 @@ export function CardInspectorModal({
   const isLandscape =
     card.type_code === "investigator" ||
     card.type_code === "agenda" ||
-    card.type_code === "act" ||
-    card.type_code === "scenario";
+    card.type_code === "act";
   const imgSrc = getCardImageUrl(card, showBack);
 
   return (

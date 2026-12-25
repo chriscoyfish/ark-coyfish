@@ -116,7 +116,7 @@ export function GameTabletop({
 
       {/* Main Tabletop Row: Victorian Baize Table + Collapsible Weathered Parchment Chronicle */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className={`arkham-table relative rounded-2xl p-4 ${showChronicle ? "xl:col-span-9" : "xl:col-span-12"}`}>
+        <div className={`arkham-table relative overflow-hidden rounded-2xl p-4 ${showChronicle ? "xl:col-span-9" : "xl:col-span-12"}`}>
           <ArtDecoCorner position="tl" />
           <ArtDecoCorner position="tr" />
           <ArtDecoCorner position="bl" />

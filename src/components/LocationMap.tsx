@@ -27,7 +27,12 @@ export function LocationMap({
   dispatch: (action: GameAction) => void;
   onInspect: (card: ArkhamCard, opts?: { defaultBack?: boolean }) => void;
 }) {
-  const [hoveredLoc, setHoveredLoc] = useState<{ card: ArkhamCard; useBack: boolean; rect: DOMRect } | null>(null);
+  const [hoveredLoc, setHoveredLoc] = useState<{
+    card: ArkhamCard;
+    useBack: boolean;
+    rect: DOMRect;
+    naturalSize: { w: number; h: number } | null;
+  } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [layout, setLayout] = useState<{
@@ -206,10 +211,16 @@ export function LocationMap({
                 }}
                 onMouseEnter={(e) => {
                   if (typeof window !== "undefined" && window.matchMedia && !window.matchMedia("(hover: hover)").matches) return;
+                  const img = e.currentTarget.querySelector("img");
+                  const naturalSize =
+                    img && img.naturalWidth > 0 && img.naturalHeight > 0
+                      ? { w: img.naturalWidth, h: img.naturalHeight }
+                      : null;
                   setHoveredLoc({
                     card: loc.card,
                     useBack: !loc.revealed && Boolean(loc.card.backimagesrc),
                     rect: e.currentTarget.getBoundingClientRect(),
+                    naturalSize,
                   });
                 }}
                 onMouseLeave={() => setHoveredLoc(null)}
@@ -477,6 +488,7 @@ export function LocationMap({
           card={hoveredLoc.card}
           useBack={hoveredLoc.useBack}
           landscape={false}
+          naturalSize={hoveredLoc.naturalSize}
           rect={hoveredLoc.rect}
         />
       )}

@@ -811,8 +811,7 @@ function SkillTestModal({
     displayCard &&
       (displayCard.type_code === "agenda" ||
         displayCard.type_code === "act" ||
-        displayCard.type_code === "investigator" ||
-        displayCard.type_code === "scenario")
+        displayCard.type_code === "investigator")
   );
   const encounterText = isEncounterTest
     ? displayCard?.type_code === "agenda"

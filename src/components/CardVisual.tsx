@@ -67,48 +67,73 @@ export function CardHoverZoomPortal({
   card,
   useBack = false,
   landscape,
+  naturalSize,
   rect,
 }: {
   card: ArkhamCard;
   useBack?: boolean;
   landscape?: boolean;
+  naturalSize?: { w: number; h: number } | null;
   rect: DOMRect | null;
 }) {
+  const [loadedSize, setLoadedSize] = useState<{ url: string; w: number; h: number } | null>(null);
   if (!rect || typeof document === "undefined") return null;
-  const isLandscape =
+
+  const url = getCardImageUrl(card, useBack);
+  const effectiveNatural =
+    loadedSize && loadedSize.url === url
+      ? { w: loadedSize.w, h: loadedSize.h }
+      : naturalSize && naturalSize.w > 0 && naturalSize.h > 0
+      ? naturalSize
+      : null;
+
+  const defaultLandscape =
     landscape ??
     (card.type_code === "investigator" ||
       card.type_code === "agenda" ||
-      card.type_code === "act" ||
-      card.type_code === "scenario");
-  const url = getCardImageUrl(card, useBack);
+      card.type_code === "act");
+  const resolvedLandscape = effectiveNatural
+    ? effectiveNatural.w > effectiveNatural.h
+    : defaultLandscape;
   const theme = FACTION_THEME[card.faction_code] || FACTION_THEME.neutral;
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const margin = 12;
-  const targetW = isLandscape
-    ? Math.min(340, Math.max(275, Math.round(rect.width * 1.35)), vw - margin * 2)
-    : Math.min(260, Math.max(215, Math.round(rect.width * 1.4)), vw - margin * 2);
-  const targetH = isLandscape
-    ? Math.round(targetW * (300 / 418))
-    : Math.round(targetW * (418 / 300));
+
+  const nativeW = effectiveNatural?.w ?? (resolvedLandscape ? 418 : 300);
+  const nativeH = effectiveNatural?.h ?? (resolvedLandscape ? 300 : 419);
+  const baseW = resolvedLandscape
+    ? nativeW >= 260 && nativeW < 418
+      ? nativeW
+      : 418
+    : nativeW >= 200 && nativeW < 300
+    ? nativeW
+    : 300;
+  let targetW = Math.min(baseW, vw - margin * 2);
+  let targetH = Math.round(targetW * (nativeH / nativeW));
+  const maxH = vh - margin * 2;
+  if (targetH > maxH) {
+    targetH = maxH;
+    targetW = Math.round(targetH * (nativeW / nativeH));
+  }
+  targetW = Math.round(targetW);
 
   const rawCx = rect.left + rect.width / 2;
   const rawCy = rect.top + rect.height / 2;
-  const cx = Math.min(vw - margin - targetW / 2, Math.max(margin + targetW / 2, rawCx));
-  const cy = Math.min(vh - margin - targetH / 2, Math.max(margin + targetH / 2, rawCy));
+  const left = Math.round(Math.min(vw - margin - targetW, Math.max(margin, rawCx - targetW / 2)));
+  const top = Math.round(Math.min(vh - margin - targetH, Math.max(margin, rawCy - targetH / 2)));
 
   return createPortal(
     <div
       style={{
-        left: cx,
-        top: cy,
+        left,
+        top,
         width: targetW,
         height: targetH,
       }}
       data-testid="card-hover-zoom"
-      className="card-hover-zoom pointer-events-none fixed z-[60] overflow-hidden rounded-xl border-2 border-[#e4be6a]/90 bg-[#120e0a] shadow-[0_20px_50px_rgba(0,0,0,0.92)]"
+      className="card-hover-zoom pointer-events-none fixed z-[60] overflow-hidden rounded-xl bg-[#120e0a] ring-2 ring-[#e4be6a]/90 shadow-[0_20px_50px_rgba(0,0,0,0.92)]"
     >
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -116,7 +141,14 @@ export function CardHoverZoomPortal({
           src={url}
           alt={card.name}
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover"
+          onLoad={(e) => {
+            const w = e.currentTarget.naturalWidth;
+            const h = e.currentTarget.naturalHeight;
+            if (w > 0 && h > 0 && (!loadedSize || loadedSize.url !== url || loadedSize.w !== w || loadedSize.h !== h)) {
+              setLoadedSize({ url, w, h });
+            }
+          }}
+          className="block h-full w-full"
         />
       ) : (
         <div
@@ -167,33 +199,40 @@ export function CardThumbnail({
   bottomOverlay?: React.ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
-  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
+  const [hoverState, setHoverState] = useState<{
+    rect: DOMRect;
+    naturalSize: { w: number; h: number } | null;
+  } | null>(null);
   const url = getCardImageUrl(card, useBack);
   const isLandscape =
     landscape ??
     (card.type_code === "investigator" ||
       card.type_code === "agenda" ||
-      card.type_code === "act" ||
-      card.type_code === "scenario");
+      card.type_code === "act");
   const theme = FACTION_THEME[card.faction_code] || FACTION_THEME.neutral;
 
   useEffect(() => {
-    if (!hoverRect) return;
-    const clear = () => setHoverRect(null);
+    if (!hoverState) return;
+    const clear = () => setHoverState(null);
     window.addEventListener("scroll", clear, true);
     return () => window.removeEventListener("scroll", clear, true);
-  }, [hoverRect]);
+  }, [hoverState]);
 
   const handleEnter = (e: React.MouseEvent<HTMLElement>) => {
     if (!enableHoverPreview) return;
     if (typeof window !== "undefined" && window.matchMedia && !window.matchMedia("(hover: hover)").matches) {
       return;
     }
-    setHoverRect(e.currentTarget.getBoundingClientRect());
+    const img = e.currentTarget.querySelector("img");
+    const naturalSize =
+      img && img.naturalWidth > 0 && img.naturalHeight > 0
+        ? { w: img.naturalWidth, h: img.naturalHeight }
+        : null;
+    setHoverState({ rect: e.currentTarget.getBoundingClientRect(), naturalSize });
   };
 
   const handleLeave = () => {
-    if (hoverRect) setHoverRect(null);
+    if (hoverState) setHoverState(null);
   };
 
   const inner = (
@@ -244,8 +283,14 @@ export function CardThumbnail({
     exhausted ? "ring-1 ring-[#e0ba66]/70" : ""
   } ${dimmed ? "opacity-55 grayscale-[45%]" : ""} ${className}`;
 
-  const preview = enableHoverPreview && hoverRect ? (
-    <CardHoverZoomPortal card={card} useBack={useBack} landscape={isLandscape} rect={hoverRect} />
+  const preview = enableHoverPreview && hoverState ? (
+    <CardHoverZoomPortal
+      card={card}
+      useBack={useBack}
+      landscape={isLandscape}
+      naturalSize={hoverState.naturalSize}
+      rect={hoverState.rect}
+    />
   ) : null;
 
   if (onClick) {
@@ -254,7 +299,7 @@ export function CardThumbnail({
         <button
           type="button"
           onClick={() => {
-            setHoverRect(null);
+            setHoverState(null);
             onClick();
           }}
           onMouseEnter={handleEnter}

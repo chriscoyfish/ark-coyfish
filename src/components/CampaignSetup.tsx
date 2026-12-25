@@ -110,9 +110,6 @@ export function CampaignSetup({
               <h1 className="font-arkham text-2xl leading-none text-[#f6e7c4] sm:text-3xl">
                 Arkham<span className="text-[#d9af52]">Online</span>
               </h1>
-              <p className="mt-0.5 font-display text-[10px] uppercase tracking-[0.2em] text-[#a6967a]">
-                The Card Game · Night of the Zealot &amp; Dunwich Legacy · 2-Handed Solo
-              </p>
             </div>
           </div>
 

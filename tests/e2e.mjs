@@ -40,9 +40,15 @@ async function main() {
     await page.waitForSelector('[data-testid="deck-input-1"]');
     await page.screenshot({ path: path.join(SHOT_DIR, "00-setup-masthead.png") });
 
-    // Verify app icons & immutable card image caching proxy headers
+    // Verify removed landing page subtitle is gone
+    const headerText = await page.locator("header").innerText();
+    if (/Night of the Zealot & Dunwich Legacy|2-Handed Solo/i.test(headerText)) {
+      throw new Error(`Expected landing page subtitle to be removed, got header: ${headerText}`);
+    }
+
+    // Verify app icons, mythos background asset, & immutable card image caching proxy headers
     const iconChecks = await page.evaluate(async () => {
-      const paths = ["/icon.svg", "/favicon.ico", "/app-icon.svg", "/api/card-image/bundles/cards/01117.png"];
+      const paths = ["/icon.svg", "/favicon.ico", "/app-icon.svg", "/mythos-table-bg.webp", "/api/card-image/bundles/cards/01117.png"];
       const out = {};
       for (const p of paths) {
         const res = await fetch(p);
@@ -189,15 +195,55 @@ async function main() {
     }
     console.log("[E2E] Verified TopBar Agenda text LEFT of image, Agenda/Act side-by-side, zero horizontal overflow.");
 
-    // 2b. Verify card hover zoom overlay portal
-    const firstCard = page.locator('[data-testid="inv-panel-inv1"] .card-frame').first();
-    await firstCard.hover();
+    // 2b. Verify card hover zoom overlay portal on both landscape (investigator) & portrait (hand card)
+    const invPortrait = page.locator('[data-testid="inv-panel-inv1"] .card-frame').first();
+    await invPortrait.hover();
     await page.waitForSelector('[data-testid="card-hover-zoom"]', { timeout: 5000 });
-    await page.waitForTimeout(180);
+    await page.waitForTimeout(220);
+    const invZoom = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="card-hover-zoom"]');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return { transform: cs.transform, left: r.left, top: r.top, width: r.width, height: r.height };
+    });
+    if (!invZoom || invZoom.transform !== "none" || !Number.isInteger(invZoom.left) || !Number.isInteger(invZoom.top) || invZoom.width !== 418) {
+      throw new Error(`Expected crisp 418px landscape hover zoom with transform:none, got: ${JSON.stringify(invZoom)}`);
+    }
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(150);
+
+    const handCard = page.locator('[data-testid="inv-panel-inv1"] .card-frame').last();
+    await handCard.scrollIntoViewIfNeeded();
+    await handCard.hover();
+    await page.waitForSelector('[data-testid="card-hover-zoom"]', { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const zoomMetrics = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="card-hover-zoom"]');
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        transform: cs.transform,
+        left: r.left,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+      };
+    });
+    if (!zoomMetrics || zoomMetrics.transform !== "none") {
+      throw new Error(`Expected crisp hover zoom with transform:none, got: ${JSON.stringify(zoomMetrics)}`);
+    }
+    if (!Number.isInteger(zoomMetrics.left) || !Number.isInteger(zoomMetrics.top)) {
+      throw new Error(`Expected integer hover zoom left/top, got: ${JSON.stringify(zoomMetrics)}`);
+    }
+    if (zoomMetrics.width < 295 || zoomMetrics.width > 305) {
+      throw new Error(`Expected crisp 1:1 native portrait hover zoom (~300px), got: ${JSON.stringify(zoomMetrics)}`);
+    }
     await page.screenshot({ path: path.join(SHOT_DIR, "02b-hover-zoom.png") });
     await page.mouse.move(10, 10);
     await page.waitForTimeout(150);
-    console.log("[E2E] Verified hover zoom overlay portal.");
+    console.log(`[E2E] Verified crisp hover zoom overlay portal (inv=${invZoom.width}x${invZoom.height}, hand=${zoomMetrics.width}x${zoomMetrics.height}, transform=${zoomMetrics.transform}).`);
 
     // 3. Take an Investigate action & reveal chaos token
     await page.click('button:has-text("Investigate")');
