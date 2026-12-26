@@ -344,6 +344,18 @@ export function getInvestigatorMaxSanity(inv: InvestigatorState): number {
   return Math.max(1, san);
 }
 
+export function getInvestigatorMaxHandSize(state: GameState, inv: InvestigatorState): number {
+  let max = 8;
+  // Laboratory Assistant (02020): Your maximum hand size is increased by 2.
+  const labCount = inv.assets.filter((a) => a.card.canonicalCode === "02020").length;
+  max += labCount * 2;
+  // Dead of Night (02043): -3 maximum hand size while checking during upkeep.
+  if (state.phase === "upkeep" && getCurrentAgenda(state)?.canonicalCode === "02043") {
+    max -= 3;
+  }
+  return Math.max(0, max);
+}
+
 export function getRemainingHealth(inv: InvestigatorState): number {
   return Math.max(0, getInvestigatorMaxHealth(inv) - inv.damage);
 }

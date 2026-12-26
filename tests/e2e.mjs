@@ -1271,6 +1271,54 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, "20-oneway-connections.png"), fullPage: true });
     console.log("[E2E] Verified directed one-way connections (SVG arrowheads, legend, and strict Move targets).");
 
+    // 18. Verify Laboratory Assistant (02020) reaction prompt (Draw 2 Cards / Skip) and +2 max hand size
+    const labSave = JSON.parse(JSON.stringify(gatheringSave));
+    labSave.phase = "investigation";
+    labSave.activeInvestigatorId = "inv1";
+    labSave.pendingPrompt = null;
+    labSave.promptQueue = [];
+    labSave.phaseEvents = [];
+    labSave.enemies = [];
+    labSave.investigators[0].turnEnded = false;
+    labSave.investigators[0].actionsRemaining = 3;
+    labSave.investigators[0].resources = 5;
+    labSave.investigators[0].assets = [];
+    labSave.investigators[0].hand = [
+      {
+        uid: "e2e_lab_asst",
+        card: dwlByCode["02020"],
+        ownerId: "inv1",
+        controllerId: "inv1",
+        exhausted: false,
+        damage: 0,
+        horror: 0,
+        doom: 0,
+        clues: 0,
+        uses: 0,
+        resources: 0,
+        attachedByUids: [],
+      },
+    ];
+    await page.evaluate((payload) => {
+      localStorage.setItem("ark_coyfish_save_v1", JSON.stringify(payload));
+    }, labSave);
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.click('button:has-text("Resume Campaign")');
+    await clearPhase();
+    await page.locator('[data-testid="inv-panel-inv1"] button:has-text("Play (2)")').click();
+    await page.waitForSelector('[data-testid="choose-option-modal"]');
+    await page.waitForSelector('[data-testid="choose-option-draw"]');
+    await page.waitForSelector('[data-testid="choose-option-skip"]');
+    await waitForImages();
+    await page.screenshot({ path: path.join(SHOT_DIR, "21-lab-assistant-reaction.png") });
+    await page.click('[data-testid="choose-option-draw"]');
+    await page.waitForSelector('[data-testid="choose-option-modal"]', { state: "hidden" });
+    const inv1TextAfterLab = await page.locator('[data-testid="inv-panel-inv1"]').innerText();
+    if (!/2\/10 Cards/i.test(inv1TextAfterLab)) {
+      throw new Error(`Expected inv1 hand divider to show "2/10 Cards" after Laboratory Assistant draw, got: ${inv1TextAfterLab.slice(-180)}`);
+    }
+    console.log("[E2E] Verified Laboratory Assistant reaction prompt (Draw 2 Cards / Skip) and 2/10 max hand size.");
+
     // Check errors
     console.log(`[E2E] Console errors: ${consoleErrors.length}, Page errors: ${pageErrors.length}, Failed requests: ${failedRequests.length}`);
     if (consoleErrors.length) console.log("Console errors:", consoleErrors);

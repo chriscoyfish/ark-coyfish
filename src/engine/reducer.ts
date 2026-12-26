@@ -2526,8 +2526,7 @@ function playCardResolved(
       break;
     }
     case "12023": // Right Tool for the Job (top 9 for Tool or Weapon)
-    case "02184": // Prepared for the Worst (top 9 for Weapon)
-    case "02020": {
+    case "02184": { // Prepared for the Worst (top 9 for Weapon)
       const wantTool = code === "12023";
       const matches = inv.deck.slice(0, 9).filter(
         (c) => hasTrait(c.card.traits, "Weapon") || (wantTool && hasTrait(c.card.traits, "Tool"))
@@ -3771,6 +3770,15 @@ function handleOptionChoice(
         isCultistDeck: Boolean(data?.isCultistDeck),
         continuation,
       });
+    }
+  } else if (purpose === "lab_assistant_reaction") {
+    const inv = getInvestigator(state, String(data?.invId));
+    if (optionId === "draw") {
+      addLog(state, "action", `${inv.name} triggers Laboratory Assistant — draws 2 cards!`, inv.id);
+      drawPlayerCard(state, inv, { source: "Laboratory Assistant" });
+      drawPlayerCard(state, inv, { source: "Laboratory Assistant" });
+    } else {
+      addLog(state, "action", `${inv.name} skips Laboratory Assistant's draw reaction.`, inv.id);
     }
   } else if (purpose === "hunting_shadow") {
     const inv = getInvestigator(state, String(data?.invId));

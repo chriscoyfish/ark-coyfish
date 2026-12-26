@@ -22,6 +22,7 @@ import {
   getEnemyFight,
   getEnemyMaxHealth,
   getEngagedReadyEnemies,
+  getInvestigatorMaxHandSize,
   getInvestigatorMaxHealth,
   getInvestigatorMaxSanity,
   getLocation,
@@ -658,7 +659,7 @@ export function InvestigatorPanel({
 
         {/* Dynamic Fanned Investigator Hand */}
         <div className="pt-1">
-          <ArtDecoDivider label={`Investigator Hand · ${inv.hand.length}/8 Cards`} />
+          <ArtDecoDivider label={`Investigator Hand · ${inv.hand.length}/${getInvestigatorMaxHandSize(state, inv)} Cards`} />
 
           {inv.hand.length === 0 ? (
             <div className="mt-2 rounded-lg border border-dashed border-[#c9a24b]/25 py-5 text-center text-xs italic text-[#a89c84]">

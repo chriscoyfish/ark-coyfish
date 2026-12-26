@@ -16,6 +16,7 @@ import {
 } from "@/engine/types";
 import {
   getEffectiveSkill,
+  getInvestigatorMaxHandSize,
   getLocationConnections,
   getLocationSymbol,
   getLocationDisplayCards,
@@ -1714,5 +1715,78 @@ describe("Multi-Candidate Enemy Spawn Location Choice", () => {
     divPath.revealed = true;
     expect(getLocationSymbol(wda, divPath)).toBe("plus");
     expect(getLocationConnections(wda, divPath)).toContain("02282"); // two-way once revealed!
+  });
+
+  it("prompts to draw 2 cards when Laboratory Assistant (02020) enters play and increases max hand size by 2", () => {
+    let s = advanceThroughSetup(
+      createInitialCampaignState({
+        deck1: makeDwlTestDeck(getDwlCard("02002"), Array(30).fill("02107"), "21596"),
+        deck2: makeDwlTestDeck(getDwlCard("02001"), Array(30).fill("02105"), "21325"),
+        difficulty: "standard",
+        startScenarioId: "extracurricular_activity",
+        mode: "standalone",
+        seed: 707,
+      })
+    );
+    s.phase = "investigation";
+    s.pendingPrompt = null;
+    s.activeInvestigatorId = s.investigators[0].id;
+    let inv = s.investigators[0];
+    const labCard: CardInstance = {
+      uid: "lab_1",
+      card: getDwlCard("02020"),
+      ownerId: inv.id,
+      controllerId: inv.id,
+      exhausted: false,
+      damage: 0,
+      horror: 0,
+      doom: 0,
+      clues: 0,
+      uses: 0,
+      resources: 0,
+      attachedByUids: [],
+    };
+    inv.hand.push(labCard);
+    inv.resources = 5;
+    inv.actionsRemaining = 3;
+    const handBeforePlay = inv.hand.length;
+
+    // Play Laboratory Assistant: should open optional reaction prompt with draw / skip
+    s = gameReducer(s, { type: "ACTION_PLAY_CARD", investigatorId: inv.id, cardUid: "lab_1" });
+    inv = s.investigators[0];
+    expect(inv.assets.some((a) => a.uid === "lab_1")).toBe(true);
+    expect(getInvestigatorMaxHandSize(s, inv)).toBe(10);
+    expect(s.pendingPrompt?.type).toBe("choose_option");
+    if (s.pendingPrompt?.type === "choose_option") {
+      expect(s.pendingPrompt.purpose).toBe("lab_assistant_reaction");
+      expect(s.pendingPrompt.options.map((o) => o.id)).toEqual(["draw", "skip"]);
+    }
+
+    // Choose Draw 2 Cards
+    s = gameReducer(s, { type: "CHOOSE_OPTION", optionId: "draw" });
+    inv = s.investigators[0];
+    expect(s.pendingPrompt).toBeNull();
+    expect(inv.hand.length).toBe(handBeforePlay - 1 + 2);
+
+    // Dead of Night (02043) reduces max hand size by 3 during upkeep (10 -> 7)
+    s.phase = "upkeep";
+    s.scenario.agendaIndex = 1; // Agenda 2a = Dead of Night (02043)
+    expect(getInvestigatorMaxHandSize(s, inv)).toBe(7);
+
+    // Skipping the reaction draws 0 cards while still granting +2 max hand size
+    s.phase = "investigation";
+    s.pendingPrompt = null;
+    let inv2 = s.investigators[1];
+    inv2.hand.push({ ...labCard, uid: "lab_2", ownerId: inv2.id, controllerId: inv2.id });
+    inv2.resources = 5;
+    inv2.actionsRemaining = 3;
+    s.activeInvestigatorId = inv2.id;
+    const hand2Before = inv2.hand.length;
+    s = gameReducer(s, { type: "ACTION_PLAY_CARD", investigatorId: inv2.id, cardUid: "lab_2" });
+    expect(s.pendingPrompt?.type).toBe("choose_option");
+    s = gameReducer(s, { type: "CHOOSE_OPTION", optionId: "skip" });
+    inv2 = s.investigators[1];
+    expect(inv2.hand.length).toBe(hand2Before - 1);
+    expect(getInvestigatorMaxHandSize(s, inv2)).toBe(10);
   });
 });

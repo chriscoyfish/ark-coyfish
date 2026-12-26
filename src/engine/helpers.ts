@@ -5,6 +5,7 @@ import {
   GameState,
   InvestigatorState,
   LocationInstance,
+  PendingPrompt,
   PhaseId,
   SkillTestActionContext,
   SkillTestState,
@@ -1862,6 +1863,34 @@ export function placeAssetIntoPlay(
       inv.deck = shuffle(state, inv.deck);
       addLog(state, "action", "Research Librarian: no Tome found in deck.", inv.id);
     }
+  }
+
+  // Laboratory Assistant (02020): [reaction] After Laboratory Assistant enters play: Draw 2 cards.
+  if (code === "02020") {
+    const labPrompt: PendingPrompt = {
+      type: "choose_option",
+      id: allocUid(state, "lab"),
+      investigatorId: inv.id,
+      title: "Laboratory Assistant — Reaction",
+      body: "After Laboratory Assistant enters play, you may draw 2 cards. Your maximum hand size is also increased by 2 while she is in play.",
+      card: cardInst.card,
+      purpose: "lab_assistant_reaction",
+      data: { invId: inv.id },
+      options: [
+        {
+          id: "draw",
+          label: "Draw 2 Cards",
+          description: `${inv.name} draws 2 cards from the top of their deck.`,
+        },
+        {
+          id: "skip",
+          label: "Skip",
+          description: "Do not trigger this reaction.",
+        },
+      ],
+    };
+    if (state.pendingPrompt) state.promptQueue.push(labPrompt);
+    else state.pendingPrompt = labPrompt;
   }
   return true;
 }

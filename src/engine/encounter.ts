@@ -10,6 +10,7 @@ import {
   getEnemyMaxHealth,
   getInvestigator,
   getInvestigatorAtLocationWithFewestOrMost,
+  getInvestigatorMaxHandSize,
   getLocation,
   getPlayerOrder,
   hasTrait,
@@ -1023,14 +1024,15 @@ export function checkUpkeepHandSize(state: GameState, invOrder: string[], index:
   if (state.gameOver || state.phase === "resolution") return;
   while (index < invOrder.length) {
     const inv = getInvestigator(state, invOrder[index]);
-    if (!inv.eliminated && inv.hand.length > 8) {
-      const excess = inv.hand.length - 8;
+    const maxHand = getInvestigatorMaxHandSize(state, inv);
+    if (!inv.eliminated && inv.hand.length > maxHand) {
+      const excess = inv.hand.length - maxHand;
       state.pendingPrompt = {
         type: "choose_cards",
         id: allocUid(state, "disc"),
         investigatorId: inv.id,
         title: `Upkeep Hand Size Limit (${inv.name})`,
-        body: `Your hand has ${inv.hand.length} cards (max 8). Choose ${excess} card(s) to discard.`,
+        body: `Your hand has ${inv.hand.length} cards (max ${maxHand}). Choose ${excess} card(s) to discard.`,
         cards: inv.hand.map((c) => ({ uid: c.uid, card: c.card })),
         minSelect: excess,
         maxSelect: excess,
